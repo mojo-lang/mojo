@@ -4,11 +4,29 @@
 
 数据库包装器是 `github.com/mojo-lang/mojo/go/pkg/mojo/db`，不是臆造的 `ncraft/db`。`db.DB` 嵌入 `*gorm.DB` 并持有 `*db.Config`；模型在 `service-go/pkg/model`。
 
-- 服务 Entity（`type` 结构体）优先放在非版本业务目录，例如 `mojo/shop/product.mojo`；服务接口一般放在 `mojo/shop/v1/`、`v2/`，复用这些 Entity。新 Entity 通常以 ID 为首字段，Mojo 中写作 `id`，如 `id: String @1`。这是组织约定，已有特殊主键或已发布协议按实际兼容要求处理。
+- 服务 Entity（`type` 结构体）优先放在非版本业务目录，例如 `mojo/shop/product.mojo`；服务接口一般放在 `mojo/shop/v1/`、`v2/`，复用这些 Entity。每张表单自身的唯一标识统一命名为 `id`，新 Entity 通常将其作为首字段，如 `id: String @1`。已有特殊主键或已发布协议按实际兼容要求处理。
 - `id` 或 `@key` / `@db.key` / `@db.primary_key` 会识别实体主键；`@entity` 没有主键时补 String id，但不会自动生成 ID 值。
 - 生成模型支持单 String / 整型主键；构造时核对实际 GORM 主键列。普通 DTO 中的 id 也可能触发实体识别，需检查生成结果。
 - `NewProduct(database)` 返回 `(*model.Product, error)`。配置未禁用时会 AutoMigrate；生产环境通常显式 `disableAutoMigrate: true` 并使用项目迁移流程。是否改变 schema 应遵从任务和环境约束。
 - `@db.json` 字段作为 JSON 列，通过生成的 Scanner / Valuer 与 jsoniter 工作，不是关联预加载。真实关联默认加载直接层级，不递归加载所有后代。
+
+## 表单与字段设计
+
+- 表单及其对应的新设计数据库表优先使用单数名词，如表单类型 `Product`、表名 `product`。GORM 默认将 `Product` 映射为 `products`。采用单数表名时需配置相应的命名策略，并与迁移 SQL 核对。
+- 表单自身的唯一标识使用 `id`；引用其他表单时可使用带限定词的名称，如 `supplier_id`，以区分自身 ID 与引用 ID。
+- 字段名优先选用单个名词，如 `name`、`status`；需要区分含义时在名词前加修饰词，如 `display_name`、`review_status`。
+- 新增字段前确认其明确用途，并检查现有字段、引用或计算能否满足。只有这些方式无法满足时才新增字段；示例中的字段也按实际业务需要选用。
+
+数据库中的时间、日期字段按以下语义命名；新设计的 Mojo 表单使用对应类型：
+
+| 业务含义 | 字段命名 | Mojo 类型 | 读写语义 |
+| --- | --- | --- | --- |
+| 绝对时刻 | `*_time`，如 `create_time` | `Timestamp` | 表示时间线上的一个确定时刻 |
+| 精确到天的业务日期 | `*_date`，如 `sale_date` | `Date` | 按日历年、月、日读写，保持业务日期，不转换成午夜时间戳后再做时区换算 |
+
+以上是新设计约定。调整已有表名、字段名或类型时，应考虑协议兼容与数据库迁移。
+
+当前 Go 运行时的 `Timestamp` 已实现 SQL 的 `Scanner` 和 `Valuer`。`Date` 和 `DateTime` 缺少相应实现，直接放入持久化实体会导致 GORM 解析失败。需要原生日期列时，在持久化模型中使用能读写该列的类型，显式与 Mojo 协议类型转换。只在确实要存 JSON 列时使用 `@db.json`。
 
 ## 数据库相关标注
 
@@ -18,24 +36,33 @@
 | --- | --- | --- |
 | `@entity` | `type` 声明前，显式标记 Entity | 纳入实体模型生成；不负责分配业务 ID |
 | `@key`、`@db.key`、`@db.primary_key` | 主键字段上，通常择一使用 | 生成 GORM `primaryKey`；有 `id` 时实体识别优先选 `id`，不要同时指定另一个冲突主键；当前生成模型要求单主键 |
-| `@db.json` | 需要整体存入 JSON 列的对象、结构体、数组或 map 字段 | 生成相应的数据库 Scanner / Valuer 等支持，编解码使用 jsoniter；Entity/Entity 数组字段使用此标注后按 JSON 存储，不为该字段生成关联 Preload |
+| `@db.json` | Entity 中作为 JSON 列存储的对象、结构体、数组、map 或实体快照。表间关联使用关联映射，普通标量和 `Timestamp` 通常可直接落库 | 生成相应的数据库 Scanner / Valuer 等支持，编解码使用 jsoniter；Entity/Entity 数组字段使用此标注后按 JSON 存储，不为该字段生成关联 Preload |
 | `@db.ignore` | 仅用于计算、展示等不落库的字段 | 生成 GORM `-`，忽略持久化；不会自动从 HTTP / JSON 响应中删除该字段 |
-| `@db.index` | 需要普通索引的字段 | 当前 Go 生成器输出普通 GORM `index`；不能将 `@db.index("unique")` 当作已实现的唯一索引或完整索引参数透传 |
+| `@db.index` | 需要由生成模型声明普通索引的字段 | 当前 Go 生成器输出普通 GORM `index`；不能将 `@db.index("unique")` 当作已实现的唯一索引或完整索引参数透传 |
 | `@db.foreign_key("customer_id")` | 关联字段上，指定关联使用的外键字段 | 当前生成器转换为 GORM `foreignKey:CustomerId`；关联实体、外键字段位置与主键类型须符合实际关系，生成后核对 GORM schema |
 | `@max_length(128)` | String 字段，属于 core 标注但参与数据库映射 | 当前 Go 生成器对大于 0 且小于 256 的长度生成 `varchar(n)`；不能由此推断所有数据库约束或请求校验都自动生效 |
 
 例如在非版本目录定义商品 Entity：
 
 ```mojo
+/// 供应商实体
+@entity
+type Supplier {
+    id: String @1 //< 供应商 ID
+    name: String @2 //< 供应商名称
+}
+
 /// 商品实体
 @entity
 type Product {
     id: String @1 //< 商品 ID，通常为首字段
     name: String @2 @db.index @max_length(128) //< 商品名称及普通索引
     description: String @3 //< 商品说明
-    metadata: Object @4 @db.json //< 作为一个 JSON 值落库的扩展信息
+    metadata: Map<String, String> @4 @db.json //< 作为 JSON 对象落库的扩展信息
     labels: [String] @5 @db.json //< 作为 JSON 数组落库的标签
     display_label: String @6 @db.ignore //< 计算得到的展示字段，不落库
+    supplier_snapshot: Supplier @7 @db.json //< 非 join 的 Entity，整体存为 JSON
+    create_time: Timestamp @8 //< 创建的绝对时刻，不标注 @db.json
 }
 ```
 

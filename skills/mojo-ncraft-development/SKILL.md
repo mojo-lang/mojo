@@ -31,8 +31,13 @@ description: "创建、实现、维护基于 Mojo IDL 与 NCraft Go kit 的 Go �
 
 - **Mojo 定义是协议源头。** 修改公开类型、方法、路由时先改 `.mojo`，再生成依赖产物；已发布字段编号不能重用。不要手改 `.pb.go`、生成的 transport / endpoints / model 来代替接口迭代。
 - **文本注释遵循 Mojo 约定。** `type` 和 `interface` 的文本注释放在声明之前，使用 `///`；`type` 内部字段和 `enum` 成员可在同一行末尾使用 `//<` 尾追注释。示例见[项目与接口迭代](references/workflow.md)。
-- **Entity 优先放在非版本目录。** 服务相关 Entity（`type` 结构体）放在业务包的非 `v1` / `v2` 目录，版本目录一般放服务 `interface`。Entity 通常以 ID 为首字段，Mojo 源码沿用 `id` 命名。生成时显式包含 `service` 目标，将基于 GORM 的 SQL 操作代码生成到 `service-go/pkg/model/`；用户可在同一 `model` 包的独立手写文件中扩展数据库操作。
-- **数据库映射通过已支持的标注表达。** 按存储语义选择 `@db.json`、`@db.ignore`、`@db.index`、主键和关联标注，核对生成字段类型及 GORM tag；具体写法和支持边界见[数据库](references/database.md)。
+- **按接口约定处理空值。** 当前 Go 生成器通常给普通字段加上 `omitempty`。需要在 JSON 中保留 `false`、`0` 等零值时，显式写 `@ignore_empty(false)`。多维数组字段使用 Mojo 的 jsoniter 编解码器时默认输出空数组 `[]`，需要省略空字段时写 `@ignore_empty`。
+- **优先使用基础类型。** Mojo 字段、接口参数和返回值优先使用 `String` 等基础类型；仅在有明确需要时使用 `StringValue` 等对应的 `XxValue` 包装类型。默认值为 `false` 的布尔字段可直接使用 `Bool`，不需要使用 `BoolValue`。
+- **Entity 优先放在非版本目录。** 服务相关 Entity（`type` 结构体）放在业务包的非 `v1` / `v2` 目录，版本目录一般放服务 `interface`。每张表单自身的唯一标识统一命名为 `id`，Entity 通常将其作为首字段。生成时显式包含 `service` 目标，将基于 GORM 的 SQL 操作代码生成到 `service-go/pkg/model/`；用户可在同一 `model` 包的独立手写文件中扩展数据库操作。
+- **表单与字段按需设计并使用名词命名。** 表单及其对应的新设计数据库表优先使用单数名词；字段名优先选用单个名词，需要区分含义时在名词前加修饰词。仅在有明确用途且现有字段、引用或计算无法满足时新增字段。具体示例见[数据库](references/database.md)。
+- **时间与日期按业务语义区分。** 数据库中的绝对时刻字段使用 `*_time`，精确到天的业务日期使用 `*_date`；新设计的 Mojo 表单中，`*_time` 使用 `Timestamp`，`*_date` 使用 `Date` 并按日历年月日读写。
+- **Entity 字段按存储语义标注。** 作为 JSON 列持久化的数组、map 和实体快照使用 `@db.json`，表间关联使用关联映射。普通标量和 `Timestamp` 通常可直接落库。`Date`、`DateTime` 需要单独确认 SQL 映射。用 `@db.index` 声明普通索引，用 `@db.ignore` 排除不落库字段。具体写法见[数据库](references/database.md)，生成后核对字段类型及 GORM tag。
+- **HTTP 路径按服务、版本和 Entity 组织。** 接口方法的 `@http.*` 路径一般采用 `/服务名（接口名）/v1/Entity资源名`，版本号随接口版本调整；路径中的服务名、资源名、参数名和动作名，以及 Mojo 接口定义中的查询参数名，统一使用 `snake_case`，不用 CamelCase。标准 CRUD 操作用 HTTP 方法与资源路径表达，只有非标准动作才在资源路径后追加 `:动作名`，如 `/catalog/v1/products:batch_create`。命名与示例见[项目与接口迭代](references/workflow.md)。
 - **业务与扩展留在可保留的文件中。** 使用 `handlers` 包、自建业务包及独立手写扩展文件。保留 `NewService() pb.XServer` 工厂签名；有状态服务返回指针。生命周期方法是否生效以实际生成 host 为准。
 - **HTTP 服务优先沿用微服务框架。** 使用生成的 HTTP transport、路由、endpoint 和生命周期，通过框架已有扩展点实现需求。不要为了方便另外手写一套 HTTP 服务，再通过额外监听端口、替换主 router、兜底转发或修改生成的启动代码强行接入。特殊 HTTP 行为优先使用编解码接口、绑定 writer 或同一 router 上的必要路由扩展，具体选择见[服务与扩展点](references/services.md)。
 - **凡工程使用 Mojo 相关包，业务 JSON 序列化统一使用 `github.com/json-iterator/go`。** 用户所称 jsonitor 指此 jsoniter。HTTP、缓存、消息、数据库 JSON、自定义 MarshalJSON 内部均遵守；不能用 `encoding/json`、`protojson` 等另起一套 Mojo JSON 编解码。标准库 `json.Marshaler` / `RawMessage` 等类型声明不等同于调用标准库序列化；不要为删除 import 改坏生成文件或第三方代码。

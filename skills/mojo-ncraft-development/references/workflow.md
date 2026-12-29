@@ -19,7 +19,8 @@ mkdir -p mojo/shop/v1
 ## 类型、接口与文本注释
 
 - 服务相关 Entity（`type` 结构体）优先定义在业务包的非版本目录，例如 `mojo/shop/product.mojo`；`v1` / `v2` 目录一般用于服务 `interface`，例如 `mojo/shop/v1/catalog.mojo`，由不同版本的接口复用同一业务 Entity。
-- 新 Entity 通常将 ID 放在首个字段，Mojo 源码按现有约定写作 `id`，如 `id: String @1`；生成 Go 字段名以实际代码为准（当前通常为 `Id`）。已有协议的字段编号和包名保持兼容，不为调整布局擅自移动已发布类型或重新编号。
+- 每张表单自身的唯一标识统一命名为 `id`，新 Entity 通常将其放在首个字段，如 `id: String @1`；生成 Go 字段名以实际代码为准（当前通常为 `Id`）。表单及其对应的新设计数据库表优先使用单数名词，字段取名、新增字段及时间/日期类型遵循[数据库中的表单设计约定](database.md#表单与字段设计)。已有协议的字段编号和包名保持兼容，不为调整布局擅自移动已发布类型或重新编号。
+- 字段、接口参数和返回值优先使用 `String` 等基础类型；`StringValue` 等 `XxValue` 包装类型仅在有明确需要时使用。默认值为 `false` 的布尔字段可直接声明为 `Bool`，如 `enabled: Bool @1`，无需使用 `BoolValue`。类型选择应能说明包装类型所解决的具体语义或协议需求。
 - `type` 和 `interface` 的文本说明写在声明之前，使用 `///`；多行说明的每一行都以 `///` 开头。有 `@entity` 等标注时，文本注释放在标注及其声明之前。
 - `type` 内部字段、`enum` 成员的文本说明可以采用同一行末尾的 `//<` 尾追注释。
 
@@ -40,20 +41,34 @@ type Product {
 ```mojo
 /// 商品服务
 interface Catalog {
-    @http.get("/shop/catalog/v1/products/{id}")
+    @http.get("/catalog/v1/products")
+    list_products(product_name: String @1) -> [Product]
+
+    @http.get("/catalog/v1/products/{id}")
     get_product(id: String @1) -> Product
 
-    @http.post("/shop/catalog/v1/products")
+    @http.post("/catalog/v1/products")
     create_product(product: Product @1 @http.body) -> Product
 
-    @http.put("/shop/catalog/v1/products/{id}")
+    @http.put("/catalog/v1/products/{id}")
     update_product(id: String @1, product: Product @2 @http.body) -> Product
+
+    @http.post("/catalog/v1/products:batch_create")
+    batch_create_products(products: [Product] @1 @http.body) -> [Product]
 }
 ```
 
 目录决定包层次：这里是 `shop` 与 `shop.v1`，无需每个文件重复 package 清单。业务增多可拆 `shop.catalog/v1`、`shop.account/v1`。服务目录名由 interface 名派生，去除 Service / Server 后缀并转为 kebab-case；只创建包目录不会定义服务。
 
-路由 `{id}` 对应同名参数；`@http.body` 参数直接成为请求体，未绑定路径或 body 的普通参数通过 query 传入。多个 body 字段应合为一个类型。上面的创建请求体是 `{"id":"p-1","name":"Phone"}`，没有额外的 `product` 包裹层。
+HTTP 标注的路径一般为 `/服务名（接口名）/v1/Entity资源名`：服务段取对应 interface 的服务名，如 `Catalog` 对应 `catalog`；Entity 资源段通常使用小写复数，如 `Product` 对应 `products`、`Project` 对应 `projects`，具体命名沿用项目约定。单个资源在后面加 `/{id}`，版本段随接口版本调整。若项目已约定统一前缀（如 `/api`），按其约定添加；已有公开路径的调整仍需考虑兼容性。
+
+`@http.*` 标注中的路径命名统一使用 `snake_case`，包括服务段、资源段、路径参数名及非标准动作名，不用 CamelCase。例如 `ProjectCatalog` 服务下的 `ProjectItem` 资源可使用 `@http.post("/project_catalog/v1/project_items:batch_create")`；多词路径参数写作 `{project_id}`。表单与数据库表的单数命名约定不改变 HTTP 集合资源的复数表达。
+
+标准 CRUD 操作用 HTTP 方法与资源路径表达：`GET /catalog/v1/products` 列表、`GET /catalog/v1/products/{id}` 查询、`POST /catalog/v1/products` 创建、`PUT /catalog/v1/products/{id}` 更新、`DELETE /catalog/v1/products/{id}` 删除。只有非标准动作才追加 `:动作名`，如批量创建使用 `POST /catalog/v1/products:batch_create`；标准操作不追加 `:get`、`:list`、`:create`、`:update` 或 `:delete`。
+
+路由 `{id}` 对应同名参数。`@http.body` 参数直接成为请求体，多个 body 字段应合为一个类型。上面的创建请求体是 `{"id":"p-1","name":"Phone"}`，没有额外的 `product` 包裹层。
+
+未绑定路径或 body 的普通参数通过 query 传入。查询参数名统一使用 `snake_case`，如 `product_name`。当前编译器会为上例的 `list_products` 自动添加 `page_size`、`page_token` 等分页参数。新接口无需手写这些参数，重复声明会导致 OpenAPI 中出现同名参数。已有接口应保留已发布的字段编号。
 
 ## 生成及模块边界
 
