@@ -14,6 +14,7 @@ import (
 	"github.com/mojo-lang/mojo/go/pkg/compiler/cmd/commander"
 	"github.com/mojo-lang/mojo/go/pkg/compiler/context"
 	"github.com/mojo-lang/mojo/go/pkg/compiler/ncraft/compiler"
+	"github.com/mojo-lang/mojo/go/pkg/compiler/ncraft/data"
 	"github.com/mojo-lang/mojo/go/pkg/compiler/ncraft/gokit"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
 	"github.com/stretchr/testify/require"
@@ -53,6 +54,14 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
  fail() -> Book
  }
  type Credentials { token: String @1 @http.sensitive }
+ interface AuditServer {
+ @http.get('/audit')
+ audit() -> Book
+ }
+ interface HTTPService {
+ @http.get('/latest')
+ latest_book() -> Book
+ }
  interface Health {
  @http.get('/ping')
  ping() -> String
@@ -85,11 +94,11 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
 	}
 	compiled, err := compiler.CompilePackage(compiler.WithGoPackageImports(context.Empty(), imports), pkg)
 	require.NoError(t, err)
-	require.Len(t, compiled, 2)
+	require.Len(t, compiled, 4)
 	output := filepath.Join(root, "client-go")
 	require.FileExists(t, filepath.Join(output, "tidy-directory.txt"))
 	options := gokit.Options{Output: output, Repository: "example.com/acme/library/client-go", ApiRepository: "example.com/acme/library/go", MixedInAPI: true}
-	for _, name := range []string{"book", "health"} {
+	for _, name := range []string{"book", "health", "audit", "http"} {
 		for _, file := range []string{"endpoints.go", "grpc.go", "grpc_client.go", "http_client.go", "options.go", "sd_client.go", "sd_config.go"} {
 			require.FileExists(t, filepath.Join(output, "pkg", name+"-client", file))
 		}
@@ -174,14 +183,35 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
 	// Compile and run actual server transports as well. They need a runtime
 	// with RequestToContext and BoundResponseWriter.
 	serviceRoot := filepath.Join(root, "service-go")
+	serviceOptions := gokit.Options{
+		Output: serviceRoot, Repository: "example.com/acme/library/service-go",
+		ApiRepository: options.ApiRepository, MixedInAPI: true,
+	}
 	for _, service := range compiled {
-		if service.Interface.Name == "Health" {
-			require.NoError(t, gokit.GenerateService(service, gokit.Options{
-				Output: serviceRoot, Repository: "example.com/acme/library/service-go",
-				ApiRepository: options.ApiRepository, MixedInAPI: true,
-			}))
+		require.NoError(t, gokit.GenerateService(service, serviceOptions))
+	}
+	read := func(name string) string {
+		content, err := os.ReadFile(filepath.Join(serviceRoot, name))
+		require.NoError(t, err)
+		return string(content)
+	}
+	const handlerDir = "pkg/book-service/handlers/"
+	require.Contains(t, read(handlerDir+"handlers.go"), "pb.UnimplementedBookServiceServer")
+	require.Contains(t, read(handlerDir+"middlewares.go"), "/pkg/book-service/svc")
+	require.Contains(t, read("cmd/book-server/main.go"), `"bookServer", "server"`)
+	require.Contains(t, read("pkg/audit-service/handlers/handlers.go"), "pb.UnimplementedAuditServerServer")
+	require.Contains(t, read("internal/audit-server/run.go"), "pb.RegisterAuditServerServer(")
+	require.NoDirExists(t, filepath.Join(serviceRoot, "pkg/book-service-service"))
+	require.NoDirExists(t, filepath.Join(serviceRoot, "internal/book-service-server"))
+
+	for _, service := range compiled {
+		if service.Interface.Name == "BookService" {
+			testBookServiceUpgrade(t, service, serviceOptions)
 		}
 	}
+	transportTests, err := os.ReadFile("testdata/client/book_server_test.go.txt")
+	require.NoError(t, err)
+	write("service-go/internal/book-server/book_server_test.go", string(transportTests))
 	write("service-go/go.mod", `module example.com/acme/library/service-go
 
 go 1.26.0
@@ -196,10 +226,71 @@ replace example.com/acme/library/go => ../go
 	serverTests, err := os.ReadFile("testdata/client/server_test.go.txt")
 	require.NoError(t, err)
 	write("service-go/pkg/health-service/svc/server_test.go", string(serverTests))
-	cmd = exec.Command("go", "test", "-mod=mod", "./pkg/health-service/svc")
+	cmd = exec.Command("go", "test", "-mod=mod", "./...")
 	cmd.Dir = serviceRoot
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	result, err = cmd.CombinedOutput()
 	require.NoError(t, err, string(result))
 	t.Log(string(result))
+}
+
+func testBookServiceUpgrade(t *testing.T, service *data.Service, options gokit.Options) {
+	t.Helper()
+	dir := filepath.Join(options.Output, "pkg/book-service/handlers")
+	write := func(file, text string) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(text), 0644))
+	}
+	read := func(file string) string {
+		content, err := os.ReadFile(filepath.Join(dir, file))
+		require.NoError(t, err)
+		return string(content)
+	}
+
+	// Simulate an upgrade from the old scaffold with a customized middleware
+	// and a handwritten RPC in a sibling file. The remaining RPCs are missing.
+	write("handlers.go", `package handlers
+import api "example.com/acme/library/go/pkg/sample/v1"
+type bookServer struct { api.UnimplementedBookServer }
+func NewService() api.BookServer { return &bookServer{} }
+`)
+	const customRPC = `package handlers
+import (
+ "context"
+ api "example.com/acme/library/go/pkg/sample/v1"
+)
+func (s *bookServer) GetBook(ctx context.Context, req *api.GetBookRequest) (*api.Book,error) {
+ return &api.Book{Name:"custom-"+req.GetIsbn()},nil
+}
+`
+	write("books.go", customRPC)
+	const middleware = `package handlers
+import (
+ api "example.com/acme/library/go/pkg/sample/v1"
+ svc "example.com/acme/library/service-go/pkg/book-service-service/svc"
+)
+func WrapService(in api.BookServer, options map[string]interface{}) api.BookServer {
+ // Preserve api.BookServer and book-service-service in this comment.
+ options["custom"] = "api.BookServer"
+ return in
+}
+func WrapEndpoints(in svc.Endpoints, options map[string]interface{}) svc.Endpoints { return in }
+`
+	write("middlewares.go", middleware)
+	var first string
+	for i := 0; i < 2; i++ {
+		require.NoError(t, gokit.GenerateService(service, options))
+		got := read("handlers.go")
+		require.Contains(t, got, "api.UnimplementedBookServiceServer")
+		require.Contains(t, got, "func NewService() api.BookServiceServer")
+		require.NotContains(t, got, " GetBook(")
+		require.Equal(t, customRPC, read("books.go"))
+		want := strings.Replace(middleware, "/book-service-service/svc", "/book-service/svc", 1)
+		want = strings.Replace(want, "api.BookServer", "api.BookServiceServer", 2)
+		require.Equal(t, want, read("middlewares.go"))
+		if i == 0 {
+			first = got
+		} else {
+			require.Equal(t, first, got)
+		}
+	}
 }

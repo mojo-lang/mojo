@@ -8,14 +8,20 @@ import (
 
 type Interface struct {
 	Decl       *lang.InterfaceDecl
-	Name       string
-	BaredName  string // remove the Service postfix if the interface name is ends with 'Service'
-	ServerName string
+	Name       string // Declared service name, also used for service discovery.
+	BaredName  string // Directory and client package stem, e.g. Book.
+	ServerName string // Local server, handler receiver and configuration stem, e.g. BookServer.
 
 	HasSubscription bool
 	Methods         []*Method
 
 	Extensions map[string]interface{}
+}
+
+// GRPCServerName follows protoc-gen-go-grpc, which appends Server to the
+// complete service name, even for declarations like BookService or AuditServer.
+func (i *Interface) GRPCServerName() string {
+	return i.Name + "Server"
 }
 
 func GetInterfaceServerName(name string) string {
@@ -29,6 +35,10 @@ func GetInterfaceServerName(name string) string {
 }
 
 func GetInterfaceBaredName(name string) string {
-	name = strings.TrimSuffix(name, "Service")
-	return strings.TrimSuffix(name, "Server")
+	bare := strings.TrimSuffix(strings.TrimSuffix(name, "Service"), "Server")
+	if bare == "" {
+		// A service named exactly Service or Server still needs a package stem.
+		return name
+	}
+	return bare
 }

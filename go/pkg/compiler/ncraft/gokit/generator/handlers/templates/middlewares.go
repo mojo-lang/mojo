@@ -13,7 +13,7 @@ import (
 	"{{$i}}"
 	{{- end}}
 
-	"{{.Go.RepositoryPath -}}/pkg/{{ToKebab .Interface.Name}}-service/svc"
+	"{{.Go.RepositoryPath -}}/pkg/{{ToKebab .Interface.BaredName}}-service/svc"
 
 	// this service api
 	pb "{{.Go.ApiImportPath -}}"
@@ -83,7 +83,7 @@ func WrapEndpoints(in svc.Endpoints, options map[string]interface{}) svc.Endpoin
 	return in
 }
 
-func WrapService(in pb.{{.Interface.ServerName}}, options map[string]interface{}) pb.{{.Interface.ServerName}} {
+func WrapService(in pb.{{.Interface.GRPCServerName}}, options map[string]interface{}) pb.{{.Interface.GRPCServerName}} {
 	_ = options
 	return in
 }

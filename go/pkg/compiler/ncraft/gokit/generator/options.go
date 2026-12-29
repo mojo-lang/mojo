@@ -87,6 +87,17 @@ func (o *Options) GenerateModelPackage(ds *data.Service) ([]*util.GeneratedFile,
 
 // GenerateTemplatedFiles generate the service or client files
 func (o *Options) generateTemplatedFiles(ds *data.Service, tmplPaths []string, getter templates.FileGetter) ([]*util.GeneratedFile, error) {
+	// All services share one output tree. Check it before writing the first
+	// package so Book and BookService cannot overwrite each other's files.
+	stems := make(map[string]string, len(ds.AllInterfaces))
+	for _, iface := range ds.AllInterfaces {
+		stem := strcase.ToKebab(iface.BaredName)
+		if other, exists := stems[stem]; exists {
+			return nil, errors.Errorf("interfaces %q and %q resolve to the same Go package stem %q", other, iface.Name, stem)
+		}
+		stems[stem] = iface.Name
+	}
+
 	if tmpl := o.HandlerTemplate; tmpl != nil {
 		if len(tmpl.Interface) > 0 {
 			handlers.ResetHandlerInterface(tmpl.Interface)
@@ -104,6 +115,7 @@ func (o *Options) generateTemplatedFiles(ds *data.Service, tmplPaths []string, g
 		return nil, err
 	}
 	var codeGenFiles util.GeneratedFiles
+	var handlerFiles map[string][]byte
 
 	// Remove the suffix "-service" since it's added back in by templatePathToActual
 	svcName := strcase.ToKebab(ds.Interface.BaredName)
@@ -122,11 +134,25 @@ func (o *Options) generateTemplatedFiles(ds *data.Service, tmplPaths []string, g
 		if source, ok := previous[actualPath]; ok {
 			prev = bytes.NewReader(source)
 		}
-		var handlerFiles map[string][]byte
-		if tmplPath == handlers.ServerHandlerPath {
-			handlerFiles, err = o.handlerSources(actualPath, previous)
-			if err != nil {
-				return nil, err
+		if tmplPath == handlers.ServerHandlerPath || tmplPath == handlers.MiddlewaresPath {
+			if handlerFiles == nil {
+				handlerFiles, err = o.handlerSources(actualPath, previous)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if original, ok := handlerFiles[actualPath]; ok {
+				updated, err := handlers.UpgradeServerNames(ds, actualPath, original)
+				if err != nil {
+					return nil, err
+				}
+				if tmplPath == handlers.MiddlewaresPath && !bytes.Equal(updated, original) {
+					// This file is normally preserved verbatim. Write only the
+					// targeted migration, without formatting user code.
+					codeGenFiles = append(codeGenFiles, &util.GeneratedFile{Name: actualPath, Reader: bytes.NewReader(updated)})
+					continue
+				}
+				handlerFiles[actualPath] = updated
 			}
 		}
 		file, err := generateTemplateFile(tmplPath, actualPath, ds, prev, getter, handlerFiles)

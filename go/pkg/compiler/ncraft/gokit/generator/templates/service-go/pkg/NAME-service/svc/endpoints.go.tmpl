@@ -63,7 +63,7 @@ type Endpoints struct {
 // Make Endpoints
 {{with $te := .}}
 	{{range $i := $te.Interface.Methods}}
-		func Make{{ToCamel $i.Name}}Endpoint(s pb.{{$te.Interface.ServerName}}) endpoint.Endpoint {
+		func Make{{ToCamel $i.Name}}Endpoint(s pb.{{$te.Interface.GRPCServerName}}) endpoint.Endpoint {
 			return func(ctx context.Context, request interface{}) (response interface{}, err error) {
 				req := request.(*{{GoPackageName $i.Request.Name}}.{{GoName $i.Request.Name}})
 				v, err := s.{{ToCamel $i.Name}}(ctx, req)

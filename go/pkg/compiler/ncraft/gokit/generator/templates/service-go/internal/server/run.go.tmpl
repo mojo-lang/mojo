@@ -29,7 +29,7 @@ import (
 
 	// Services
 	{{range $i := .AllInterfaces}}
-	{{ToSnake $i.BaredName}} "{{$.Go.RepositoryPath}}/internal/{{ToKebab $i.ServerName}}"
+	{{ToSnake $i.BaredName}}_server "{{$.Go.RepositoryPath}}/internal/{{ToKebab $i.BaredName}}-server"
     {{ToSnake $i.BaredName}}_handlers "{{$.Go.RepositoryPath}}/pkg/{{ToKebab $i.BaredName}}-service/handlers"
 	{{- end}}
 )
@@ -105,7 +105,7 @@ func Run(cfg nserver.Config) {
         started = append(started, service)
     }
     {{range $i := .AllInterfaces}}
-    {{ToSnake $i.BaredName}}.RegisterService(cfg, r, s, {{ToSnake $i.BaredName}}Service)
+    {{ToSnake $i.BaredName}}_server.RegisterService(cfg, r, s, {{ToSnake $i.BaredName}}Service)
     {{end}}
 
     // Bind all listeners before accepting requests; roll back on any bind error.

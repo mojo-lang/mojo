@@ -33,8 +33,8 @@ var ({{range $msg := .ImportedMessages}}
 	_ = {{$enum.Go.PackageName}}.{{$enum.Name}}(0)
 {{- end}}){{end}}
 
-// MakeGRPCServer makes a set of endpoints available as a gRPC {{.Interface.ServerName}}.
-func MakeGRPCServer(endpoints Endpoints, tracer stdopentracing.Tracer, logger log.Logger) pb.{{.Interface.ServerName}} {
+// MakeGRPCServer makes a set of endpoints available as a gRPC {{.Interface.GRPCServerName}}.
+func MakeGRPCServer(endpoints Endpoints, tracer stdopentracing.Tracer, logger log.Logger) pb.{{.Interface.GRPCServerName}} {
 	serverOptions := []grpctransport.ServerOption{
 		 grpctransport.ServerBefore(metadataToContext),
 		 grpctransport.ServerErrorLogger(logger),
@@ -70,7 +70,7 @@ func MakeGRPCServer(endpoints Endpoints, tracer stdopentracing.Tracer, logger lo
 
 // grpcServer implements the {{GoName .Interface.Name}}Server interface
 type grpcServer struct {
-    pb.Unimplemented{{GoName .Interface.ServerName}}
+    pb.Unimplemented{{.Interface.GRPCServerName}}
 {{range $i := .Interface.Methods}}
 	{{ToLowerCamel $i.Name}}   grpctransport.Handler
 {{- end}}

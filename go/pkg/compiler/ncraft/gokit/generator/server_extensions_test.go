@@ -86,7 +86,7 @@ func TestUnifiedServerLifecycle(t *testing.T) {
 	// Each endpoint registration must reuse the service whose lifecycle is managed.
 	for _, name := range []string{"catalog", "audit"} {
 		require.Contains(t, source, name+"Service := "+name+"_handlers.NewService()")
-		require.Contains(t, source, name+".RegisterService(cfg, r, s, "+name+"Service)")
+		require.Contains(t, source, name+"_server.RegisterService(cfg, r, s, "+name+"Service)")
 	}
 	require.Contains(t, source, "service.(nserver.Starter)")
 	require.Contains(t, source, "starter.Start(cfg)")

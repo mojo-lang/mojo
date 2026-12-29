@@ -41,11 +41,11 @@ var ({{range $msg := .ImportedMessages}}
 
 const HandlerInterface = `
 type {{ToLowerCamel .Interface.ServerName}} struct{
-	pb.Unimplemented{{GoName .Interface.ServerName}}
+	pb.Unimplemented{{.Interface.GRPCServerName}}
 }
 
 // NewService returns a naive, stateless implementation of Interface.
-func NewService() pb.{{GoName .Interface.ServerName}} {
+func NewService() pb.{{.Interface.GRPCServerName}} {
 	return {{ToLowerCamel .Interface.ServerName}}{}
 }
 

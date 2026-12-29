@@ -1,0 +1,31 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	pb "example.com/acme/library/go/pkg/sample/v1"
+	"example.com/acme/library/service-go/pkg/book-service/handlers"
+	"github.com/gorilla/mux"
+	jsoniter "github.com/json-iterator/go"
+	nserver "github.com/ncraft-io/ncraft/go/pkg/gokit/server"
+	"google.golang.org/grpc"
+)
+
+func TestBookServiceRegistration(t *testing.T) {
+	router := mux.NewRouter()
+	s := grpc.NewServer()
+	defer s.Stop()
+	var service pb.BookServiceServer = handlers.NewService()
+	RegisterService(nserver.Config{}, router, s, service)
+	if _, registered := s.GetServiceInfo()[FullServiceName]; !registered || FullServiceName != "sample.v1.BookService" {
+		t.Fatalf("unexpected service name %q or registration %v", FullServiceName, s.GetServiceInfo())
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/books/123", nil))
+	var book pb.Book
+	if w.Code != http.StatusOK || jsoniter.Unmarshal(w.Body.Bytes(), &book) != nil || book.GetName() != "custom-123" {
+		t.Fatalf("handwritten handler returned HTTP %d %s", w.Code, w.Body)
+	}
+}

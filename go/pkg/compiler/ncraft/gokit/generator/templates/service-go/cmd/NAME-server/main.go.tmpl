@@ -13,7 +13,7 @@ import (
     nserver "github.com/ncraft-io/ncraft/go/pkg/gokit/server"
 
 	// This Service
-	"{{.Go.RepositoryPath -}}/internal/{{ToKebab .Interface.ServerName}}"
+	"{{.Go.RepositoryPath -}}/internal/{{ToKebab .Interface.BaredName}}-server"
 )
 
 //go:generate go run github.com/ncraft-io/go-evaluate/cmd/evaluate

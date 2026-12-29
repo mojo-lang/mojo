@@ -52,9 +52,9 @@ import (
 var _ nclient.Config
 const FullServiceName = "{{.PackageFullName}}.{{.Interface.Name}}"
 
-func NewEndpoints(options map[string]interface{}, services ...pb.{{.Interface.ServerName}}) svc.Endpoints {
+func NewEndpoints(options map[string]interface{}, services ...pb.{{.Interface.GRPCServerName}}) svc.Endpoints {
 	// Business domain.
-	var service pb.{{.Interface.ServerName}}
+	var service pb.{{.Interface.GRPCServerName}}
 	{
 		if len(services) > 0 {
             service = services[0]
@@ -84,7 +84,7 @@ func NewEndpoints(options map[string]interface{}, services ...pb.{{.Interface.Se
 	return endpoints
 }
 
-func RegisterService(cfg nserver.Config, r *mux.Router, s *grpc.Server, services ...pb.{{.Interface.ServerName}}) svc.Endpoints {
+func RegisterService(cfg nserver.Config, r *mux.Router, s *grpc.Server, services ...pb.{{.Interface.GRPCServerName}}) svc.Endpoints {
     // tracing init
 	tracer, c := tracing.New(FullServiceName)
     if c != nil {
@@ -120,7 +120,7 @@ func RegisterService(cfg nserver.Config, r *mux.Router, s *grpc.Server, services
         options["latency"] = latency
     }
 
-    var service pb.{{.Interface.ServerName}}
+    var service pb.{{.Interface.GRPCServerName}}
     if len(services) > 0 {
         service = services[0]
     } else {
@@ -134,7 +134,7 @@ func RegisterService(cfg nserver.Config, r *mux.Router, s *grpc.Server, services
     endpoints := NewEndpoints(options, service)
 
 	svc.RegisterHttpHandler(r, endpoints, tracer, logger)
-	pb.Register{{.Interface.ServerName}}(s, svc.MakeGRPCServer(endpoints, tracer, logger))
+	pb.Register{{.Interface.GRPCServerName}}(s, svc.MakeGRPCServer(endpoints, tracer, logger))
 
 	return endpoints
 }

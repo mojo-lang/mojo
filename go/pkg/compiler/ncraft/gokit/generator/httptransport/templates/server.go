@@ -156,7 +156,7 @@ var (
 	_ = strconv.Atoi
 	_ = httptransport.NewServer
 	_ = ioutil.NopCloser
-	_ = pb.New{{.Interface.BaredName}}Client
+	_ = pb.New{{.Interface.Name}}Client
 	_ = io.Copy
 	_ = errors.Wrap
     _ = mjhttp.UnmarshalQueryParam
