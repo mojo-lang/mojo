@@ -16,6 +16,9 @@ type BoxedArray struct {
 
 func (b *BoxedArray) CompileStruct(ctx context.Context, decl *lang.StructDecl) error {
 	_ = ctx
+	if decl.Type.Fields[0].Type.ArrayDepth() > 1 {
+		return nil // Handled by the nested array codec.
+	}
 	ba := &data2.BoxedArray{}
 
 	ba.PackageName = decl.GetPackageName()

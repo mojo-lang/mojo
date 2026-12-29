@@ -47,6 +47,7 @@ type Product {
 | `Bytes` | 字节数据 |
 | `Product` | 自定义类型 |
 | `[Product]`、`[String]` | 数组，元素类型写在方括号内 |
+| `[[Int32]]`、`[[[Product]]]` | 多维数组，每层子数组的长度可以不同 |
 | `{String: String}` | 映射，花括号内依次写键类型和值类型 |
 | `String?` | 可选类型，问号放在类型后面 |
 | `shop.Product` | 使用包名限定的类型引用 |
@@ -54,6 +55,28 @@ type Product {
 这些名称由核心库或业务包定义，ANTLR 通过类型标识符解析它们。
 语法也支持 `Array<T>` 一类泛型类型引用；具体类型及其生成结果取决于
 类型定义和所选生成目标。
+
+### 多维数组
+
+每对方括号表示一层数组。下面的 `rows` 可以接收 `[[0,1],[1],[]]`，
+三行的长度分别为 2、1 和 0。增加嵌套层数时，OpenAPI 的 `items` 也会逐层嵌套。
+
+```mojo
+type Grid {
+    rows: [[Int32]] @1
+    layers: [[[Product]]] @2
+}
+```
+
+Protobuf 用一条消息保存每个子数组。上例的 `rows` 生成
+`repeated mojo.core.Int32Values rows = 1;`，在 Go 中用
+`grid.Rows[i].Vals[j]` 读取元素。没有对应标准包装类型时，编译器会生成
+带有 `vals` 字段的内部消息。已发布的 `[Int32Values]` 和自定义行类型可以继续使用。
+
+Go 服务使用 Mojo 生成的 jsoniter 编解码器读写嵌套 JSON 数组。
+标准 Protobuf JSON 会保留包装消息的结构。非可空的数组、行和元素均不接受
+`null`。Protobuf 的 repeated 字段无法区分缺失和空数组，因此默认输出
+`[]`，需要省略空字段时可标注 `@ignore_empty`。数组中的空行会保留。
 
 ### 类型别名
 

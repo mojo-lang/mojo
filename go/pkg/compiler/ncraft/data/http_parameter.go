@@ -62,6 +62,10 @@ func (p *HTTPParameter) IsArray() bool {
 	return false
 }
 
+func (p *HTTPParameter) IsNestedArray() bool {
+	return p.GetField() != nil && p.Field.Decl.GetType().ArrayDepth() > 1
+}
+
 func (p *HTTPParameter) IsScalar() bool {
 	if typ := p.GetFieldType(); typ != nil {
 		return typ.IsScalar

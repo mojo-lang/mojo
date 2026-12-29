@@ -207,7 +207,11 @@ func ProtocGenGo(dir string, pkg *lang.Package, files []*descriptor.File) (util.
 		return nil, err
 	}
 
+	arrays := nestedArrayIndex(files)
+	packages := make(map[string]*nestedArrayPackage)
 	for _, f := range genFiles {
+		pending := arrays[f.Name]
+		dbInjector := injection.NewDbJSONInjector()
 		xxxSkip := []string{"gorm", "xml", "bson"}
 		injector := injection.NewTagInjector(xxxSkip, nil)
 		injector.RegisterTagChanger(func(ctx context.Context, field *ast.Field, tags *structtag.Tags) {
@@ -218,6 +222,24 @@ func ProtocGenGo(dir string, pkg *lang.Package, files []*descriptor.File) (util.
 			ignoreEmpty := true
 			if ie, err := valDecl.GetBoolAttribute(core.IgnoreEmptyAttributeFullName); err == nil && !ie {
 				ignoreEmpty = ie
+			}
+			if len(pending) != 0 {
+				if tag, err := tags.Get("protobuf"); err == nil && len(tag.Options) > 0 {
+					owner, name := injection.GetStructName(ctx), field.Names[0].Name
+					key := owner + "." + tag.Options[0]
+					if array := pending[key]; array != nil {
+						dir := filepath.Dir(f.Name)
+						if packages[dir] == nil {
+							packages[dir] = &nestedArrayPackage{Name: injection.GetFile(ctx).Name.Name}
+						}
+						p := packages[dir]
+						p.Fields = append(p.Fields, nestedArrayField{owner, name, array})
+						if array.HTTPBody {
+							dbInjector.NamedSlices[owner+"."+name] = true
+						}
+						delete(pending, key)
+					}
+				}
 			}
 			var options []string
 			if ignoreEmpty {
@@ -299,7 +321,10 @@ func ProtocGenGo(dir string, pkg *lang.Package, files []*descriptor.File) (util.
 			f.Content = string(bs)
 		}
 
-		bs, err = injection.NewDbJSONInjector().Inject(f.Name, []byte(f.Content))
+		if len(pending) != 0 {
+			return nil, fmt.Errorf("%s: failed to locate %d nested array fields in protoc output", f.Name, len(pending))
+		}
+		bs, err = dbInjector.Inject(f.Name, []byte(f.Content))
 		if err == nil {
 			f.Content = string(bs)
 		}
@@ -311,7 +336,11 @@ func ProtocGenGo(dir string, pkg *lang.Package, files []*descriptor.File) (util.
 		// }
 	}
 
-	return genFiles, nil
+	extra, err := generateNestedArrays(packages)
+	if err != nil {
+		return nil, err
+	}
+	return append(genFiles, extra...), nil
 }
 
 func AddTagsOptions(tags *structtag.Tags, key string, name string, options ...string) error {

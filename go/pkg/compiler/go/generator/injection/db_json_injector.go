@@ -11,13 +11,18 @@ import (
 type DbJSONInjector struct {
 	Injector
 
+	// A standalone HTTP body needs a named slice for type-scoped JSON codecs,
+	// just like a slice passed to a database driver outside its parent struct.
+	NamedSlices map[string]bool
+
 	newTypeDecl string
 	getters     map[string]map[string]string
 }
 
 func NewDbJSONInjector() *DbJSONInjector {
 	i := &DbJSONInjector{
-		getters: make(map[string]map[string]string),
+		NamedSlices: make(map[string]bool),
+		getters:     make(map[string]map[string]string),
 	}
 
 	i.OnStructField = i.onStructField
@@ -43,7 +48,7 @@ func (i *DbJSONInjector) onStructField(ctx context.Context, field *ast.Field, ap
 	}
 
 	dbTag, _ := tags.Get("db")
-	if dbTag != nil && HasTagOption(dbTag, "json") {
+	if dbTag != nil && HasTagOption(dbTag, "json") || i.NamedSlices[GetStructName(ctx)+"."+fieldName] {
 		structName := GetStructName(ctx)
 		fileContent := GetFileContent(ctx)
 

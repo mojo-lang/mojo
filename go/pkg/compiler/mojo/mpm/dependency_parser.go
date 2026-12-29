@@ -30,6 +30,7 @@ type DependencyParser struct {
 	plugin.BasicPlugin
 
 	parsedPackages map[string]*lang.Package
+	embedded       map[string]*lang.Package
 	localMojoRoot  string
 	manifests      map[string][]*lang.Package
 	resolving      map[string]bool
@@ -51,6 +52,15 @@ func NewDependencyParser(options core.Options) *DependencyParser {
 		manifests:      make(map[string][]*lang.Package),
 		resolving:      make(map[string]bool),
 	}
+}
+
+// Each compilation annotates dependencies with scopes and processed flags.
+// Share the embedded ASTs within a build, never between independent builds.
+func (p *DependencyParser) embeddedPackages() map[string]*lang.Package {
+	if p.embedded == nil {
+		p.embedded = loadMojoPackages()
+	}
+	return p.embedded
 }
 
 // ParseFile
@@ -240,7 +250,7 @@ func (p *DependencyParser) resolvePackage(ctx context.Context, fullPath string, 
 			depPath = util.MojoPackagePath(p.localMojoRoot, strings.TrimPrefix(name, "mojo."))
 		}
 		if depPath == "" && strings.HasPrefix(name, "mojo.") {
-			depPkg := GetMojoPackage(name)
+			depPkg := p.embeddedPackages()[name]
 			if depPkg == nil {
 				return nil, fmt.Errorf("failed to found the required package %s", name)
 			}
@@ -272,11 +282,11 @@ func (p *DependencyParser) resolvePackage(ctx context.Context, fullPath string, 
 
 		if includedMojoPkg {
 			if _, ok := pkg.ResolvedDependencies["mojo.core"]; !ok {
-				corePkg := GetMojoPackage("mojo.core")
+				corePkg := p.embeddedPackages()["mojo.core"]
 				pkg.ResolvedDependencies[corePkg.FullName] = corePkg
 			}
 		} else {
-			mojoPkgs := GetMojoPackages()
+			mojoPkgs := p.embeddedPackages()
 			for _, mp := range mojoPkgs {
 				pkg.ResolvedDependencies[mp.FullName] = mp
 			}

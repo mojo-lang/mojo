@@ -36,69 +36,51 @@ var _ = geom.LngLat{}
 //go:embed mojo/*
 var packages embed.FS
 
-var mojoPackages map[string]*lang.Package
-var mojoPackagesOnce sync.Once
+var cachedMojoPackages = sync.OnceValue(loadMojoPackages)
 
 func GetMojoPackages() map[string]*lang.Package {
-	mojoPackagesOnce.Do(func() {
-		pkgs := make(map[string]*lang.Package)
-		err := fs.WalkDir(packages, ".", func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				return nil
-			}
-			if strings.HasSuffix(path, ".pb.binary") {
-				return nil
-			}
+	return cachedMojoPackages()
+}
 
-			f, err := packages.Open(path)
-			if err != nil {
-				return err
-			}
-			b, err := io.ReadAll(f)
-			if err != nil {
-				return err
-			}
-
-			pkg := &lang.Package{}
-			if err = proto.Unmarshal(b, pkg); err != nil {
-				return err
-			}
-
-			pkgs[pkg.FullName] = pkg
-			return nil
-		})
-
+func loadMojoPackages() map[string]*lang.Package {
+	pkgs := make(map[string]*lang.Package)
+	err := fs.WalkDir(packages, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			logs.Errorw("failed to get embed mojo packages", "error", err)
-			return
+			return err
 		}
-
-		for _, pkg := range pkgs {
-			if len(pkg.Dependencies) > 0 {
-				if pkg.ResolvedDependencies == nil {
-					pkg.ResolvedDependencies = make(map[string]*lang.Package)
-				}
-				for name := range pkg.Dependencies {
-					pkg.ResolvedDependencies[name] = pkgs[name]
-				}
+		if d.IsDir() || strings.HasSuffix(path, ".pb.binary") {
+			return nil
+		}
+		b, err := packages.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		pkg := &lang.Package{}
+		if err = proto.Unmarshal(b, pkg); err != nil {
+			return err
+		}
+		pkgs[pkg.FullName] = pkg
+		return nil
+	})
+	if err != nil {
+		logs.Errorw("failed to get embed mojo packages", "error", err)
+		return nil
+	}
+	for _, pkg := range pkgs {
+		if len(pkg.Dependencies) > 0 {
+			if pkg.ResolvedDependencies == nil {
+				pkg.ResolvedDependencies = make(map[string]*lang.Package)
+			}
+			for name := range pkg.Dependencies {
+				pkg.ResolvedDependencies[name] = pkgs[name]
 			}
 		}
-		mojoPackages = pkgs
-	})
-
-	return mojoPackages
+	}
+	return pkgs
 }
 
 func GetMojoPackage(name string) *lang.Package {
-	for n, pkg := range GetMojoPackages() {
-		if n == name {
-			return pkg
-		}
-	}
-	return nil
+	return GetMojoPackages()[name]
 }
 
 func GetMojoPbFile(name string) *BinaryFile {

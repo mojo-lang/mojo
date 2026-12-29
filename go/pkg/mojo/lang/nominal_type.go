@@ -277,6 +277,16 @@ func (x *NominalType) IsArrayType() bool {
 	return x.isType(core.ArrayTypeFullName)
 }
 
+// ArrayDepth counts consecutive Array<T> layers, stopping at named boxes.
+func (x *NominalType) ArrayDepth() int {
+	depth := 0
+	for x.GetFullName() == core.ArrayTypeFullName && len(x.GenericArguments) == 1 {
+		depth++
+		x = x.GenericArguments[0]
+	}
+	return depth
+}
+
 func (x *NominalType) IsMapType() bool {
 	return x.isType(core.MapTypeFullName)
 }

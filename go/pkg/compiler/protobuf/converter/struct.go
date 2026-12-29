@@ -11,11 +11,13 @@ import (
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core/strcase"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/db"
+	"github.com/mojo-lang/mojo/go/pkg/mojo/http"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/lang"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/protobuf/descriptor"
 	"google.golang.org/protobuf/runtime/protoimpl"
 
 	"github.com/mojo-lang/mojo/go/pkg/compiler/context"
+	"github.com/mojo-lang/mojo/go/pkg/compiler/protobuf/decompiler"
 )
 
 type Struct struct {
@@ -66,7 +68,11 @@ func (s Struct) Compile(ctx context.Context, decl *lang.StructDecl, structDescri
 				Name:     valueName,
 				Type:     valueType,
 			}
-			valueType.Attributes = lang.SetIntegerAttribute(valueType.Attributes, core.NumberAttributeName, 1)
+			if valueType.ArrayDepth() > 1 {
+				valueDecl.Type = decompiler.ArrayValuesType(valueType)
+			} else {
+				valueType.Attributes = lang.SetIntegerAttribute(valueType.Attributes, core.NumberAttributeName, 1)
+			}
 			if err := s.compileStructFields(thisCtx, []*lang.ValueDecl{valueDecl}, structDescriptor); err != nil {
 				return err
 			}
@@ -178,17 +184,30 @@ func (s Struct) compileStructFields(ctx context.Context, fields []*lang.ValueDec
 
 		switch field.Type.Name {
 		case "Array":
-			if len(field.Type.GenericArguments) > 0 {
+			if len(field.Type.GenericArguments) == 1 && field.Type.GenericArguments[0] != nil {
 				argument := field.Type.GenericArguments[0]
 				member.SetRepeated()
-				t, name, err := Nominal{}.Compile(fieldCtx, argument)
-				if err != nil {
-					return errors.New(
-						fmt.Sprintf("failed to compile the type %s: %s", argument.Name, err.Error()))
-				}
+				if argument.GetFullName() == core.ArrayTypeFullName {
+					name, err := compileArrayElement(fieldCtx, argument)
+					if err != nil {
+						return fmt.Errorf("compile array %s.%s: %w", msgDescriptor.GetName(), field.Name, err)
+					}
+					ignore, _ := field.GetBoolAttribute(core.IgnoreEmptyAttributeFullName)
+					member.NestedArray = &descriptor.NestedArray{
+						Depth: field.Type.ArrayDepth(), IgnoreEmpty: ignore,
+						HTTPBody: field.HasAttribute(http.BodyAttributeFullName),
+						Bare:     context.StructDecl(ctx).IsBoxed() || msgDescriptor.ArrayElement != "",
+					}
+					member.SetType("Struct").SetTypeName(name)
+				} else {
+					t, name, err := Nominal{}.Compile(fieldCtx, argument)
+					if err != nil {
+						return fmt.Errorf("failed to compile the type %s: %w", argument.Name, err)
+					}
 
-				options := getFieldTypeOptions(argument)
-				member.SetType(t, options...).SetTypeName(name, options...)
+					options := getFieldTypeOptions(argument)
+					member.SetType(t, options...).SetTypeName(name, options...)
+				}
 			} else {
 				return errors.New(fmt.Sprintf("unexpect array type of %s", field.Type.Name))
 			}

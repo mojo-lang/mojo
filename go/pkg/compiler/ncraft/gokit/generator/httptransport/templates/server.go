@@ -43,7 +43,7 @@ var ServerDecodeTemplate = `
 			{{- if not $binding.Body}}
 			if err = jsoniter.ConfigFastest.Unmarshal(buf, &req); err != nil {
 			{{else}}
-			{{- if not $binding.Body.IsScalar}}
+			{{- if and (not $binding.Body.IsScalar) (not $binding.Body.IsNestedArray)}}
 			req.{{GoName $binding.Body.Name}} = {{if $binding.Body.IsMap}}make({{$binding.Body.GetGoTypeName}}){{else if $binding.Body.IsArray}}{{$binding.Body.GetGoTypeName}}{}{{else}}&{{$binding.Body.GetGoTypeName}}{}{{end}}
 			{{end -}}
 			if err = jsoniter.ConfigFastest.Unmarshal(buf, {{if or (or $binding.Body.IsMap $binding.Body.IsArray) $binding.Body.IsScalar}}&{{end}}req.{{GoName $binding.Body.Field.Name}}); err != nil {

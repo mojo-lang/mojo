@@ -36,6 +36,8 @@ interface Files {
  get_nested_file(name: String @1) -> File
  @http.get('/articles/{category}/{id:[0-9]{2,4}}')
  get_article(category: String @1, id: Int32 @2) -> File
+ @http.post('/matrix')
+ batch_matrix(rows: [[Int32]] @1 @http.body) -> [[Int32]]
 }`), 0644))
 	pkg, err := plugin.NewPlugins("mpm", "syntax", "semantic", "compiler").ParsePath(context.Empty(), root)
 	require.NoError(t, err)
@@ -54,7 +56,13 @@ interface Files {
 	for _, method := range service.Interface.Methods {
 		for _, binding := range method.Bindings {
 			for _, parameter := range binding.Parameters {
-				require.Equal(t, "path", parameter.Location)
+				if parameter.Field.Name == "rows" {
+					require.True(t, parameter.IsNestedArray())
+					require.Equal(t, "body", parameter.Location)
+					require.Same(t, parameter, binding.Body)
+				} else {
+					require.Equal(t, "path", parameter.Location)
+				}
 			}
 		}
 	}
@@ -78,6 +86,9 @@ interface Files {
 		require.Contains(t, source, `router.Methods("GET").Path("/regex/{name:.+}")`)
 		require.Contains(t, source, `router.Methods("HEAD").Path("/regex/{name:.+}")`)
 		require.Contains(t, source, `.Path("/articles/{category}/{id:[0-9]{2,4}}")`)
+		require.Contains(t, source, "jsoniter.ConfigFastest.Unmarshal(buf, &req.Rows)")
+		require.NotContains(t, source, "req.Rows = [][]int32")
+		require.NotContains(t, source, "UnmarshalQueryParam(queryParams, &req.Rows")
 		if i == 0 {
 			first = source
 		} else {
@@ -106,6 +117,7 @@ interface Files {
 	require.Contains(t, string(content), `escapedPath := "/regex/{name}"`)
 	require.Contains(t, string(content), `escapedPath := "/articles/{category}/{id}"`)
 	require.NotContains(t, string(content), "{name:.+}")
+	require.Contains(t, string(content), "jsoniter.Marshal(req.Rows)")
 	_, err = parser.ParseFile(token.NewFileSet(), "http_client.go", content, parser.AllErrors)
 	require.NoError(t, err)
 }

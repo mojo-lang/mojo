@@ -1,7 +1,7 @@
 package decompiler
 
 import (
-	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
@@ -12,24 +12,32 @@ import (
 	"github.com/mojo-lang/mojo/go/pkg/compiler/mojo/compiler/transformer"
 )
 
+// ArrayValuesType assigns field number 1 to a synthetic array field without
+// modifying the original type used by later generators.
+func ArrayValuesType(t *lang.NominalType) *lang.NominalType {
+	values := lang.NewArrayNominalType(t.GenericArguments[0])
+	values.TypeDeclaration = t.TypeDeclaration
+	values.Attributes = lang.SetIntegerAttribute(nil, core.NumberAttributeName, 1)
+	for _, a := range t.Attributes {
+		if !a.IsSameName(core.NumberAttributeName) {
+			values.Attributes = append(values.Attributes, a)
+		}
+	}
+	return values
+}
+
 func CompileArray(ctx context.Context, t *lang.NominalType) (*lang.StructDecl, error) {
 	_ = ctx
 
-	if t.GetFullName() != core.ArrayTypeFullName {
-		return nil, errors.New("")
+	if t.GetFullName() != core.ArrayTypeFullName || len(t.GenericArguments) != 1 || t.GenericArguments[0] == nil {
+		return nil, fmt.Errorf("expected Array with one element type, got %s", t.GetGenericFullName())
 	}
-
-	if len(t.GenericArguments) != 1 {
-		return nil, errors.New("")
-	}
-
-	t.Attributes = lang.SetIntegerAttribute(t.Attributes, core.NumberAttributeName, 1)
 
 	s := &lang.StructDecl{}
 	s.Type = &lang.StructType{
 		Fields: []*lang.ValueDecl{{
 			Name: "vals",
-			Type: t,
+			Type: ArrayValuesType(t),
 		}},
 	}
 
@@ -62,4 +70,15 @@ func CompileArray(ctx context.Context, t *lang.NominalType) (*lang.StructDecl, e
 	}
 
 	return s, nil
+}
+
+// MatchingArrayAlias recognizes an explicitly declared row alias, e.g.
+// type Blocks = [Block]. An unrelated plural name must not capture a row.
+func MatchingArrayAlias(pkg *lang.Package, name string, t *lang.NominalType) *lang.TypeAliasDecl {
+	id := pkg.GetScope().GetIdentifier(name)
+	alias := id.GetDeclaration().GetTypeAliasDecl()
+	if alias != nil && alias.Type.GetGenericFullName() == t.GetGenericFullName() {
+		return alias
+	}
+	return nil
 }

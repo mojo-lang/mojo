@@ -40,6 +40,8 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
  get_book(isbn: String @1, count: Int32 @2, labels: [String] @3) -> Book
  @http.post('/books')
  create_book(book: Book @1 @http.body) -> Book
+ @http.post('/matrix')
+ batch_matrix(rows: [[Int32]] @1 @http.body) -> [[Int32]]
  @http.delete('/books/{isbn}')
  delete_book(isbn: String @1)
  @http.post('/raw')

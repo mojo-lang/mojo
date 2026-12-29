@@ -112,74 +112,46 @@ func (c *TypeAliasCompiler) CompileStruct(ctx context.Context, decl *lang.Struct
 			identifierIndex[id.FullName] = id
 		}
 
-		compileType := func(nominalType *lang.NominalType) (*lang.NominalType, error) {
-			ids, t, err := c.compileNominalType(ctx, nominalType)
-			if err != nil {
-				return nil, err
-			} else if t != nil {
-				for _, id := range ids {
-					identifiers[id.FullName] = id
-				}
-				return t, nil
-			} else {
-				fullName := nominalType.GetFullName()
-				identifier := identifierIndex[fullName]
-				if identifier != nil {
-					identifiers[fullName] = identifier
-				}
-
-				for _, argument := range nominalType.GenericArguments {
-					fullName = argument.GetFullName()
-					identifier = identifierIndex[fullName]
-					if identifier != nil {
-						identifiers[fullName] = identifier
-					}
-				}
+		// Keep dependencies and expand scalar aliases at every depth. Walking
+		// just the immediate arguments loses the leaf import of [[[Point]]].
+		var compileType func(*lang.NominalType) (*lang.NominalType, error)
+		compileType = func(typ *lang.NominalType) (*lang.NominalType, error) {
+			if typ == nil {
 				return nil, nil
 			}
+			ids, resolved, err := c.compileNominalType(ctx, typ)
+			if err != nil {
+				return nil, err
+			}
+			if resolved != nil {
+				addIdentifiers(identifiers, ids)
+				return resolved, nil
+			}
+			if id := identifierIndex[typ.GetFullName()]; id != nil {
+				identifiers[id.FullName] = id
+			}
+			for i, arg := range typ.GenericArguments {
+				typ.GenericArguments[i], err = compileType(arg)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return typ, nil
 		}
 
-		var inherits []*lang.NominalType
-		for _, inherit := range decl.Type.Inherits {
+		for i, inherit := range decl.Type.Inherits {
 			t, err := compileType(inherit)
 			if err != nil {
 				return nil, err
 			}
-			if t != nil {
-				inherits = append(inherits, t)
-			} else {
-				for i, argument := range inherit.GenericArguments {
-					t, err = compileType(argument)
-					if err != nil {
-						return nil, err
-					}
-					if t != nil {
-						inherit.GenericArguments[i] = t
-					}
-				}
-				inherits = append(inherits, inherit)
-			}
+			decl.Type.Inherits[i] = t
 		}
-		decl.Type.Inherits = inherits
-
 		for _, field := range decl.Type.Fields {
 			t, err := compileType(field.Type)
 			if err != nil {
 				return nil, err
 			}
-			if t != nil {
-				field.Type = t
-			} else {
-				for i, argument := range field.Type.GenericArguments {
-					t, err = compileType(argument)
-					if err != nil {
-						return nil, err
-					}
-					if t != nil {
-						field.Type.GenericArguments[i] = t
-					}
-				}
-			}
+			field.Type = t
 		}
 	}
 

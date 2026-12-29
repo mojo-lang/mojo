@@ -109,6 +109,9 @@ func (p *Printer) PrintStructField(ctx context.Context, decl *lang.ValueDecl) *P
 		Break(p).
 		PrintLine(decl.Name, ": ").
 		PrintNominalType(ctx, decl.Type)
+	if value := decl.GetInitialValue(); value.GetArrayLiteralExpr() != nil {
+		p.PrintRaw(" = ").PrintExpression(ctx, value)
+	}
 
 	if decl.Document != nil && decl.Document.Following {
 		p.PrintDocument(ctx, decl.Document)

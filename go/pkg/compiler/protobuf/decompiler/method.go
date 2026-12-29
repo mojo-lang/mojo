@@ -128,7 +128,10 @@ func compileArrayTypeResponse(ctx context.Context, method *lang.FunctionDecl, pa
 		return nil, errors.New("invalid array type for the response in method")
 	}
 
-	result.Attributes = lang.SetIntegerAttribute(result.Attributes, core.NumberAttributeName, 1)
+	if len(result.GenericArguments) != 1 || result.GenericArguments[0] == nil {
+		return nil, errors.New("invalid array element type for the response in method")
+	}
+	result = ArrayValuesType(result)
 	val := result.GenericArguments[0]
 	name := transformer.Plural(strcase.ToSnake(val.Name))
 

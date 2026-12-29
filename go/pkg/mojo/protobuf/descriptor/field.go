@@ -38,6 +38,17 @@ type Field struct {
 
 	Enum    *Enum    // type for enum fields; nil otherwise
 	Message *Message // type for message or group fields; nil otherwise
+
+	// NestedArray preserves the logical shape for downstream generators.
+	// This metadata is not part of the wire descriptor.
+	NestedArray *NestedArray
+}
+
+type NestedArray struct {
+	Depth       int
+	IgnoreEmpty bool
+	HTTPBody    bool
+	Bare        bool // The message itself is serialized as an array.
 }
 
 var (

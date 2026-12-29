@@ -25,7 +25,7 @@ func EncodeHTTP{{.Label}}Request(_ context.Context,r *http.Request,request inter
  }
  r.Header.Set("Content-Type","application/octet-stream")
  {{else}}
- body,err:=jsoniter.Marshal({{.Extensions.ClientBodyAccessor}})
+ body,err:=jsoniter.Marshal({{if .Body.IsNestedArray}}req.{{GoName .Body.Field.Name}}{{else}}{{.Extensions.ClientBodyAccessor}}{{end}})
  if err!=nil{return err}
  r.Header.Set("Content-Type","application/json; charset=utf-8")
  {{end}}

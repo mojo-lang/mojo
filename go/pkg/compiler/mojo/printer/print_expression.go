@@ -17,6 +17,8 @@ func (p *Printer) PrintExpression(ctx context.Context, expr *lang.Expression) *P
 	switch e := expr.Expression.(type) {
 	case *lang.Expression_NullLiteralExpr:
 		p.PrintTerm(ctx, lang.NewSymbolTerm(e.NullLiteralExpr.StartPosition, lang.TermTypeSymbol, "null"))
+	case *lang.Expression_BoolLiteralExpr:
+		p.PrintTerm(ctx, lang.NewSymbolTerm(e.BoolLiteralExpr.StartPosition, lang.TermTypeSymbol, fmt.Sprint(e.BoolLiteralExpr.Value)))
 	case *lang.Expression_IntegerLiteralExpr:
 		p.PrintTerm(ctx, lang.NewSymbolTerm(e.IntegerLiteralExpr.StartPosition,
 			lang.TermTypeSymbol,

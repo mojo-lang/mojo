@@ -629,6 +629,7 @@ func (s *Services) compileBindingParameter(ctx context.Context, decl *lang.Value
 	}
 
 	param.Style, _ = decl.GetStringAttribute(http.StyleAttributeFullName)
+	param.Field.Decl = decl
 	param.Field.Name = decl.Name
 
 	if enclosing != nil {
@@ -669,6 +670,9 @@ func (s *Services) compileBindingParameter(ctx context.Context, decl *lang.Value
 
 	if body := decl.Type.HasAttribute(http.BodyAttributeFullName); body {
 		binding.Body = param
+		if param.IsNestedArray() {
+			param.Location = "body"
+		}
 	}
 	binding.Parameters = append(binding.Parameters, param)
 

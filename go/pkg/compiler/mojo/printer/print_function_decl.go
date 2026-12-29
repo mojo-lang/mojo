@@ -66,6 +66,9 @@ func (p *Printer) PrintFunctionSignature(ctx context.Context, signature *lang.Fu
 		}
 
 		p.PrintNominalType(ctx, param.Type)
+		if value := param.GetInitialValue(); value.GetArrayLiteralExpr() != nil {
+			p.PrintRaw(" = ").PrintExpression(ctx, value)
+		}
 
 		if i == len(signature.Parameter.Decls)-1 && param.Document != nil {
 			lastParamDocument = param.Document

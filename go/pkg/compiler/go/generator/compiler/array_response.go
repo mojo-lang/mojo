@@ -24,6 +24,9 @@ func (p *ArrayResponse) CompileInterface(ctx context.Context, decl *lang.Interfa
 }
 
 func (p *ArrayResponse) CompileMethod(ctx context.Context, method *lang.FunctionDecl) error {
+	if method.Signature.GetResultType().ArrayDepth() > 1 {
+		return nil // The nested array codec also handles the response envelope.
+	}
 	pagination, _ := lang.GetBoolAttribute(method.Attributes, core.PaginationAttributeName)
 	if !pagination {
 		result := method.GetSignature().GetResult().GetType()

@@ -15,6 +15,10 @@ type Message struct {
 
 	Parent *Message // The containing message, if any.
 
+	// ArrayElement identifies compiler-created array wrappers. A user message
+	// with a single repeated vals field must never be treated as a wrapper.
+	ArrayElement string
+
 	Enums    []*Enum    // Inner Enums, if any.
 	Messages []*Message // Inner Messages, if any.
 

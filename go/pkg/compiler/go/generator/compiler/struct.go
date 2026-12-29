@@ -96,7 +96,11 @@ func (s *Struct) CompileStruct(ctx context.Context, decl *lang.StructDecl) error
 				Name:     valueName,
 				Type:     valueType,
 			}
-			valueType.Attributes = lang.SetIntegerAttribute(valueType.Attributes, core.NumberAttributeName, 1)
+			if valueType.ArrayDepth() > 1 {
+				valueDecl.Type = decompiler.ArrayValuesType(valueType)
+			} else {
+				valueType.Attributes = lang.SetIntegerAttribute(valueType.Attributes, core.NumberAttributeName, 1)
+			}
 			if err := s.compileStructFields(thisCtx, []*lang.ValueDecl{valueDecl}); err != nil {
 				return err
 			}
@@ -130,6 +134,19 @@ func (s *Struct) compileStructField(ctx context.Context, field *lang.ValueDecl) 
 	case core.ArrayTypeName:
 		if len(field.Type.GenericArguments) == 1 {
 			argument := field.Type.GenericArguments[0]
+			if argument.GetFullName() == core.ArrayTypeFullName {
+				// The nested field codec is driven by protobuf metadata. Keep
+				// the standalone codec only for an actual, named row alias.
+				row, err := decompiler.CompileArray(thisCtx, argument)
+				if err != nil {
+					return err
+				}
+				if alias := decompiler.MatchingArrayAlias(context.Package(ctx), row.Name, argument); alias != nil {
+					row.PackageName = alias.PackageName
+					return (&BoxedArray{Data: s.Data}).CompileStruct(thisCtx, row)
+				}
+				return nil
+			}
 			_, err := s.compileNominalType(thisCtx, argument)
 			if err != nil {
 				return errors.Wrapf(err, "failed to compile the type %s", argument.Name)

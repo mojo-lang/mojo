@@ -12,15 +12,19 @@ func NewArrayLiteralVisitor() *ArrayLiteralVisitor {
 }
 
 func (e *ArrayLiteralVisitor) VisitArrayLiteral(ctx *ArrayLiteralContext) interface{} {
+	var expr *lang.Expression
 	if context := ctx.ArrayLiteralItems(); context != nil {
-		if expr, ok := context.Accept(e).(*lang.Expression); ok {
-			array := expr.GetArrayLiteralExpr()
-			array.StartPosition = GetPosition(ctx.GetStart())
-			array.EndPosition = GetPosition(ctx.GetStop())
-			return expr
+		expr, _ = context.Accept(e).(*lang.Expression)
+		if expr == nil {
+			return nil
 		}
+	} else {
+		expr = lang.NewArrayLiteralExpressionFrom()
 	}
-	return nil
+	array := expr.GetArrayLiteralExpr()
+	array.StartPosition = GetPosition(ctx.GetStart())
+	array.EndPosition = GetPosition(ctx.GetStop())
+	return expr
 }
 
 func (e *ArrayLiteralVisitor) VisitArrayLiteralItems(ctx *ArrayLiteralItemsContext) interface{} {

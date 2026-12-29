@@ -80,6 +80,11 @@ func (i Interface) compileMethod(ctx context.Context, method *lang.FunctionDecl,
 		if err != nil {
 			return logs.NewErrorw("failed to compile response", "response", resp.GetFullName(), "method", method.Name, "service", service.FullName, "error", err.Error())
 		}
+		if method.Signature.GetResultType().ArrayDepth() > 1 && len(output.Fields) > 0 {
+			if array := output.Fields[0].NestedArray; array != nil {
+				array.Bare = true
+			}
+		}
 		m.Output = output
 	}
 

@@ -1,0 +1,126 @@
+package sample
+
+import (
+	"strings"
+	"testing"
+
+	jsoniter "github.com/json-iterator/go"
+	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
+	"google.golang.org/protobuf/proto"
+)
+
+func roundTrip(t *testing.T, src string, original, restored proto.Message) {
+	t.Helper()
+	if err := jsoniter.ConfigFastest.UnmarshalFromString(src, original); err != nil {
+		t.Fatal(err)
+	}
+	data, err := proto.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(data, restored); err != nil {
+		t.Fatal(err)
+	}
+	got, err := jsoniter.MarshalToString(restored)
+	if err != nil || got != src {
+		t.Fatalf("got %s, want %s, error %v", got, src, err)
+	}
+}
+
+func TestNestedFields(t *testing.T) {
+	var g Grid
+	roundTrip(t, `{"rows":[[0,1],[1],[]],"names":[[["abc"],[]],[]],"points":[[{"x":2}],[]],"morePoints":[],"blocks":[[[[{"x":7}],[]],[]],[]],"prices":[[1.5]],"flat":[1],"ids":[[-3]],"flags":[[false,true]],"other":[[7]]}`, &Grid{}, &g)
+	obj := core.NewObject()
+	if err := obj.From(&g); err != nil {
+		t.Fatal(err)
+	}
+	if nested, err := jsoniter.MarshalToString(obj.Vals["rows"]); err != nil || nested != `[[0,1],[1],[]]` {
+		t.Fatalf("dynamic object: %s %v", nested, err)
+	}
+	var _ []*core.Int32Values = g.Rows
+	var _ []int32 = g.Flat
+	var _ []*core.Int32Values = g.Other
+	if g.Rows[0].Vals[1] != 1 || g.Blocks[0].Vals[0].Vals[0].Vals[0].X != 7 {
+		t.Fatal(g.String())
+	}
+	roundTrip(t, `{"rows":[],"names":[],"points":[],"morePoints":[],"blocks":[],"ids":[],"flags":[]}`, &Grid{}, &Grid{})
+	roundTrip(t, `{"nested":{"values":[[]]},"values":[[{"x":1}]],"points":{"label":"red"}}`, &Container{}, &Container{})
+	for _, src := range []string{"[]", "[[]]", "[[0,1],[1]]", "[[],[1]]"} {
+		roundTrip(t, src, &Matrix{}, &Matrix{})
+	}
+}
+
+func TestOtherLeafTypes(t *testing.T) {
+	roundTrip(t, `{"rows":[],"colors":[[],[]],"data":[["AQI="],[]]}`, &Grid2D{}, &Grid2D{})
+	g := Grid2D{Colors: []*Grid2D_Colors{{Vals: []Color{1, 2}}}}
+	encoded, err := jsoniter.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Grid2D
+	if err := jsoniter.Unmarshal(encoded, &decoded); err != nil || !proto.Equal(&g, &decoded) {
+		t.Fatalf("enum round trip %s: %v", encoded, err)
+	}
+}
+
+func TestInvalidRows(t *testing.T) {
+	var target Grid
+	if err := jsoniter.UnmarshalFromString(`{"rows":[[0, "x"]]}`, &target); err == nil || !strings.Contains(err.Error(), "Grid.Rows[0][1]") {
+		t.Fatalf("missing index: %v", err)
+	}
+	for _, v := range []string{"null", "{}", "[1]", "[null]", "[[null]]", "[[0],1]", "[[[1]]]", "[[2147483648]]", "[[1.2]]", `[["x"]]`, `[[{"vals":[1]}]]`} {
+		g := Grid{Rows: []*core.Int32Values{{Vals: []int32{9}}}}
+		err := jsoniter.UnmarshalFromString(`{"rows":`+v+`}`, &g)
+		if err == nil {
+			t.Errorf("accepted %s", v)
+		}
+		if len(g.Rows) != 1 || len(g.Rows[0].Vals) != 1 || g.Rows[0].Vals[0] != 9 {
+			t.Errorf("partially applied %s", v)
+		}
+	}
+}
+
+func TestBodyAndResponse(t *testing.T) {
+	const body = `[[[0,1],[]],[],[[1]]]`
+	var req, decoded BatchEchoRequest
+	if err := jsoniter.ConfigFastest.UnmarshalFromString(body, &req.Rows); err != nil {
+		t.Fatal(err)
+	}
+	data, err := proto.Marshal(&req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := jsoniter.MarshalToString(decoded.Rows); err != nil || got != body {
+		t.Fatalf("HTTP body %s: %v", got, err)
+	}
+	roundTrip(t, body, &BatchEchoResponse{}, &BatchEchoResponse{})
+	// Paginated methods keep their HTTP array body and separate gRPC metadata.
+	page := &ListGridsResponse{TotalCount: 10, NextPageToken: "next"}
+	roundTrip(t, `[[1],[]]`, page, &ListGridsResponse{})
+	if page.TotalCount != 10 || page.NextPageToken != "next" {
+		t.Fatal("lost page metadata")
+	}
+}
+
+func TestDBArray(t *testing.T) {
+	const body = `[[1],[],[2,3]]`
+	var log Log
+	if err := log.Body.Scan(body); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := log.Body.Value(); err != nil || got != body {
+		t.Fatalf("DB body %v: %v", got, err)
+	}
+	roundTrip(t, `{"points":[[{"x":1}]],"body":`+body+`}`, &Log{}, &Log{})
+}
+
+func TestCrossFileAndAlias(t *testing.T) {
+	roundTrip(t, `{"rows":[[[[{"x":3}]]]],"names":[[[["abc"]]]],"nums":[[]],"aliased":[[1],[]]}`, &Triple{}, &Triple{})
+}
+
+func TestCrossPackageAnd5D(t *testing.T) {
+	roundTrip(t, `{"local":[[{"x":2}]],"remote":[[{"type":"Point","coordinates":[45,10]}],[]],"deeper":[[[[[1,2],[]],[]]],[]]}`, &Mixed{}, &Mixed{})
+}
