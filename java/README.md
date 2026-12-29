@@ -53,9 +53,10 @@ converts Go-specific predicates in temporary grammar copies and publishes the
 four Java lexer/parser/visitor files only after ANTLR succeeds. It never edits
 the checked-in grammars.
 
-`java/mojo` is an older Java AST-adapter prototype. It is preserved for reference
-and is not a source root of this Maven library. Its handwritten visitors use
-obsolete grammar/AST APIs; the active ANTLR classes are under `java/src/main/java`.
+The consolidated source tree also contains a historical AST adapter from
+`java/mojo`. Its visitors refer to retired grammar and AST types. The compiler
+exclusions in `pom.xml` list those prototype files explicitly. The four current
+generated ANTLR classes remain part of the library and the grammar tests.
 
 ## Build and test
 
@@ -64,12 +65,13 @@ Use a JDK 17 or newer supported by the configured Lombok version and Maven:
 ```sh
 mvn -f java/pom.xml test
 mvn -f java/pom.xml package
+# Install org.mojolang.mojo:mojo:0.1.1 before building local consumers.
+mvn -f java/pom.xml install
 ```
 
 The checked-in generated sources use protoc 33.4 / protobuf-java 4.33.4,
-ANTLR 4.13.2, and the gRPC Java plugin 1.63.0. The Maven build pins the matching
-Protobuf and ANTLR runtimes, plus the runtime and test dependencies needed by
-the migrated helpers. `protoc-gen-grpc-java` must be on PATH when regenerating
+ANTLR 4.13.2, and the gRPC Java plugin 1.63.0. The Maven build uses protobuf-java 4.33.6,
+gRPC 1.75.0, Guava 33.7.2-jre and ANTLR 4.13.2. `protoc-gen-grpc-java` must be on PATH when regenerating
 packages containing services; it is not required for message-only packages.
 
 Lombok is explicitly configured as an annotation processor so newer JDKs still

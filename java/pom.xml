@@ -8,11 +8,18 @@
     </parent>
     <groupId>org.mojolang.mojo</groupId>
     <artifactId>mojo</artifactId>
-    <version>0.1</version>
+    <version>0.1.1</version>
     <name>Mojo Java libraries</name>
     <properties>
         <java.version>17</java.version>
-        <protobuf.version>4.33.4</protobuf.version>
+        <protobuf.version>4.33.6</protobuf.version>
+        <grpc.version>1.75.0</grpc.version>
+        <guava.version>33.7.2-jre</guava.version>
+        <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
+        <maven-compiler-plugin.version>3.11.0</maven-compiler-plugin.version>
+        <maven-surefire-plugin.version>3.1.2</maven-surefire-plugin.version>
+        <maven-jar-plugin.version>3.3.0</maven-jar-plugin.version>
+        <maven-install-plugin.version>3.1.1</maven-install-plugin.version>
         <antlr.version>4.13.2</antlr.version>
         <lombok.version>1.18.42</lombok.version>
         <fastjson.version>2.0.51</fastjson.version>
@@ -38,12 +45,12 @@
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-protobuf</artifactId>
-            <version>1.64.0</version>
+            <version>${grpc.version}</version>
         </dependency>
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-stub</artifactId>
-            <version>1.64.0</version>
+            <version>${grpc.version}</version>
         </dependency>
         <dependency>
             <groupId>javax.annotation</groupId>
@@ -73,7 +80,7 @@
         <dependency>
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
-            <version>33.1.0-jre</version>
+            <version>${guava.version}</version>
         </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
@@ -112,6 +119,25 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
+                    <!-- The historical AST prototype used pre-migration grammar types.
+                         Keep the four generated ANTLR classes and all current sources. -->
+                    <excludes>
+                        <exclude>org/mojolang/mojo/parser/syntax/AttributeVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/DocumentVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/EnumDeclarationVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/ExpressionVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/FuncDeclarationVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/GenericArgumentVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/GenericParameterVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/InterfaceDeclarationVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/NominalTypeVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/SourceFileParser.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/SourceFileVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/StructDeclarationVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/TypeIdentifierVisitor.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/Util.java</exclude>
+                        <exclude>org/mojolang/mojo/parser/syntax/ValueDeclarationVisitor.java</exclude>
+                    </excludes>
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
