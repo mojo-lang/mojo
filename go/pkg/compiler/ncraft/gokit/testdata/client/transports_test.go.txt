@@ -68,6 +68,7 @@ func TestHTTP(t *testing.T){
  if _,err:=c.Lookup(ctx,&pb.LookupRequest{Book:&pb.Book{Name:isbn}});err!=nil{t.Fatal(err)}
  _,err=c.Fail(ctx,&pb.FailRequest{})
  var httpError *HTTPError;if !errors.As(err,&httpError)||httpError.StatusCode!=409{t.Fatalf("error status %v",err)}
+ if strings.Contains(err.Error(),"conflict")||!strings.Contains(httpError.Body,"conflict"){t.Fatal("HTTPError must retain the body without logging it")}
  if _,err:=c.RpcOnly(ctx,&pb.RpcOnlyRequest{});err==nil{t.Fatal("missing binding must fail")}
  if _,err:=c.GetBook(ctx,nil);err==nil{t.Fatal("nil request must fail")}
  cancelled,cancel:=context.WithCancel(ctx);cancel()

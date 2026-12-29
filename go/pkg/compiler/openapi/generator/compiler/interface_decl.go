@@ -84,72 +84,56 @@ func CompileInterface(ctx context.Context, decl *lang.InterfaceDecl) (*openapi.O
 func compileMethod(ctx context.Context, method *lang.FunctionDecl, api *openapi.OpenAPI) error {
 	thisCtx := context.WithType(ctx, method)
 
-	item := &openapi.PathItem{}
 	summary, description := compileDescription(ctx, method)
-	op := &openapi.Operation{
-		Summary:     summary,
-		Description: description,
-		OperationId: method.Name,
+	resource, _ := lang.GetStringAttribute(method.Attributes, "http.resource")
+	if resource == "" {
+		if attrs, ok := ctx.Value("interface.attributes").([]*lang.Attribute); ok {
+			resource, _ = lang.GetStringAttribute(attrs, "http.resource")
+		}
 	}
-	setSourceTag := false
-
 	for _, attribute := range method.Attributes {
-		setOperation := func(op *openapi.Operation, httpMethod string) (string, error) {
-			if len(attribute.Arguments) > 0 {
-				if value := attribute.Arguments[0].GetStringLiteralExpr(); value != nil {
-					if len(value.Value) == 0 {
-						return "", nil
-					}
-
-					path, pathParam := CompilePath(value.Value)
-					paramCtx := context.WithValues(thisCtx, "pathParams", pathParam)
-					parameters, err := CompileParameters(paramCtx, method, httpMethod)
-					if err != nil {
-						return "", err
-					}
-
-					op.Parameters = parameters
-					op.Responses = compileResponses(paramCtx, method)
-					if httpCanCarryBody(httpMethod) {
-						op.RequestBody = compileRequestBody(paramCtx, method)
-					}
-
-					return path, nil
-				}
-			}
-			return "", nil
+		if attribute.PackageName != "http" {
+			continue
 		}
-
-		if attribute.PackageName == "http" {
-			switch attribute.Name {
-			case "get", "post", "put", "patch", "delete", "options", "head", "trace":
-				path, err := setOperation(op, attribute.Name)
-				if err != nil {
-					return err
-				}
-				item.SetOperation(attribute.Name, op)
-				if i, ok := api.Paths.Vals[path]; ok {
-					api.Paths.Vals[path] = i.Merge(item)
-				} else {
-					api.Paths.Vals[path] = item
-				}
-			case "resource":
-				resource, _ := lang.GetStringAttribute(method.Attributes, "http.resource")
-				if len(resource) > 0 {
-					op.Tags = append(op.Tags, resource)
-					setSourceTag = true
-				}
-			}
+		switch attribute.Name {
+		case "get", "post", "put", "patch", "delete", "options", "head", "trace":
+		default:
+			continue
 		}
-	}
-
-	if !setSourceTag {
-		if attributes, ok := ctx.Value("interface.attributes").([]*lang.Attribute); ok {
-			resource, _ := lang.GetStringAttribute(attributes, "http.resource")
-			if len(resource) > 0 {
-				op.Tags = append(op.Tags, resource)
-			}
+		if len(attribute.Arguments) == 0 {
+			continue
 		}
+		value := attribute.Arguments[0].GetStringLiteralExpr()
+		if value == nil || value.Value == "" {
+			continue
+		}
+		path, pathParams := CompilePath(value.Value)
+		paramCtx := context.WithValues(thisCtx, "pathParams", pathParams)
+		body, _, err := ResolveHTTPBody(method, attribute.Name, pathParams)
+		if err != nil {
+			return err
+		}
+		parameters, err := compileParameters(paramCtx, method, body)
+		if err != nil {
+			return err
+		}
+		requestBody, err := compileRequestBody(paramCtx, body)
+		if err != nil {
+			return err
+		}
+		op := &openapi.Operation{
+			Summary: summary, Description: description, OperationId: method.Name,
+			Parameters: parameters, Responses: compileResponses(paramCtx, method), RequestBody: requestBody,
+		}
+		if resource != "" {
+			op.Tags = []string{resource}
+		}
+		item := &openapi.PathItem{}
+		item.SetOperation(attribute.Name, op)
+		if previous := api.Paths.Vals[path]; previous != nil {
+			item = previous.Merge(item)
+		}
+		api.Paths.Vals[path] = item
 	}
 
 	return nil
@@ -174,15 +158,7 @@ func compileDescription(ctx context.Context, method *lang.FunctionDecl) (string,
 	return summary, &openapi.CachedDocument{Cache: description}
 }
 
-func httpCanCarryBody(method string) bool {
-	switch method {
-	case "post", "put", "patch":
-		return true
-	}
-	return false
-}
-
-func compileParameter(ctx context.Context, decl *lang.ValueDecl, method *lang.FunctionDecl, httpMethod string) (*openapi.Parameter, error) {
+func compileParameter(ctx context.Context, decl *lang.ValueDecl) (*openapi.Parameter, error) {
 	parameter := &openapi.Parameter{
 		Name: decl.Name,
 	}
@@ -205,42 +181,38 @@ func compileParameter(ctx context.Context, decl *lang.ValueDecl, method *lang.Fu
 		parameter.Deprecated = true
 	}
 
-	if pathParams, ok := ctx.Value("pathParams").(map[string]bool); ok && pathParams[decl.Name] {
-		parameter.In = openapi.Parameter_LOCATION_PATH
-	} else if unwrappedField, ok := ctx.Value("unwrappedField").(string); ok && len(unwrappedField) > 0 {
+	pathParams, _ := ctx.Value("pathParams").(map[string]bool)
+	if unwrappedField, ok := ctx.Value("unwrappedField").(string); ok && len(unwrappedField) > 0 {
 		fullName := unwrappedField + "." + decl.Name
 		parameter.Name = unwrappedField + "_" + decl.Name
 		if pathParams[fullName] {
 			parameter.In = openapi.Parameter_LOCATION_PATH
-			// TODO the required param should get from ValueDecl from Context
 			parameter.Required = true
 		} else {
 			parameter.In = openapi.Parameter_LOCATION_QUERY
 		}
+	} else if pathParams[decl.Name] {
+		parameter.In = openapi.Parameter_LOCATION_PATH
+		parameter.Required = true
 	} else {
 		parameter.In = openapi.Parameter_LOCATION_QUERY
-	}
-
-	if len(method.Signature.GetParameters()) == 1 &&
-		parameter.In != openapi.Parameter_LOCATION_PATH &&
-		httpCanCarryBody(httpMethod) &&
-		!decl.GetType().IsScalar() {
-
-		decl.SetBoolAttribute("http.body", true)
-		return nil, nil
-	}
-
-	if decl.HasAttribute("http.body") {
-		return nil, nil
 	}
 
 	return parameter, nil
 }
 
 func CompileParameters(ctx context.Context, method *lang.FunctionDecl, httpMethod string) ([]*openapi.ReferenceableParameter, error) {
+	path, _ := ctx.Value("pathParams").(map[string]bool)
+	body, _, err := ResolveHTTPBody(method, httpMethod, path)
+	if err != nil {
+		return nil, err
+	}
+	return compileParameters(ctx, method, body)
+}
+
+func compileParameters(ctx context.Context, method *lang.FunctionDecl, body *lang.ValueDecl) ([]*openapi.ReferenceableParameter, error) {
 	thisCtx := context.WithType(ctx, method)
 	var parameters []*openapi.ReferenceableParameter
-
 	params := method.Signature.GetParameters()
 	if pagination, _ := lang.GetBoolAttribute(method.Attributes, core.PaginationAttributeName); pagination {
 		params = append(params, langcompiler.PaginationRequestFields()...)
@@ -265,14 +237,14 @@ func CompileParameters(ctx context.Context, method *lang.FunctionDecl, httpMetho
 	}
 
 	for _, param := range params {
-		if param.HasAttribute(http.BodyAttributeFullName) {
+		if param == body {
 			continue
 		} else if v, err := param.GetBoolAttribute("unwrap"); err == nil && v {
 
 			if decl := param.Type.GetTypeDeclaration().GetStructDecl(); decl != nil {
 				declCtx := context.WithValues(thisCtx, "unwrappedField", param.Name)
 				for _, field := range decl.GetType().GetFields() {
-					parameter, err := compileParameter(declCtx, field, method, httpMethod)
+					parameter, err := compileParameter(declCtx, field)
 					if err != nil {
 						return nil, err
 					}
@@ -282,53 +254,54 @@ func CompileParameters(ctx context.Context, method *lang.FunctionDecl, httpMetho
 				}
 			}
 		} else {
-			parameter, err := compileParameter(ctx, param, method, httpMethod)
+			parameter, err := compileParameter(ctx, param)
 			if err != nil {
 				return nil, err
 			}
 			if parameter != nil {
 				parameters = append(parameters, openapi.NewReferenceableParameter(parameter))
 			}
+
+			// A nested route such as {book.name} becomes {book_name}. Keep
+			// the parent query binding and document each path field as well.
+			path, _ := ctx.Value("pathParams").(map[string]bool)
+			if len(path) > 0 {
+				for _, field := range param.Type.GetTypeDeclaration().GetStructDecl().GetAllFields() {
+					if !path[param.Name+"."+field.Name] {
+						continue
+					}
+					fieldCtx := context.WithValues(thisCtx, "unwrappedField", param.Name)
+					part, err := compileParameter(fieldCtx, field)
+					if err != nil {
+						return nil, err
+					}
+					parameters = append(parameters, openapi.NewReferenceableParameter(part))
+				}
+			}
 		}
 	}
 	return parameters, nil
 }
 
-// must call after compile parameter
-func compileRequestBody(ctx context.Context, method *lang.FunctionDecl) *openapi.ReferenceableRequestBody {
-	thisCtx := context.WithType(ctx, method)
-	var body *lang.ValueDecl
-	for _, parameter := range method.Signature.GetParameters() {
-		if parameter.HasAttribute(http.BodyAttributeFullName) {
-			body = parameter
+func compileRequestBody(ctx context.Context, body *lang.ValueDecl) (*openapi.ReferenceableRequestBody, error) {
+	if body == nil {
+		return nil, nil
+	}
+	schema, err := compileNominalType(ctx, body.GetType())
+	if err != nil {
+		return nil, err
+	}
+	contentType := core.ApplicationJson
+	if style, _ := body.GetStringAttribute(http.StyleAttributeFullName); style == "raw" {
+		contentType = core.ApplicationOctetStream
+		if schema.GetSchema() != nil {
+			schema.GetSchema().Format = "binary"
 		}
 	}
-
-	if body != nil {
-		schema, err := compileNominalType(thisCtx, body.GetType())
-		if err != nil {
-			return nil
-		}
-
-		if style, _ := body.GetStringAttribute(http.StyleAttributeFullName); len(style) > 0 {
-			if style == "raw" {
-				schema.GetSchema().Format = "Bytes"
-			}
-		}
-
-		requestBody := &openapi.RequestBody{
-			Description: nil,
-			Content:     nil,
-			Required:    true,
-		}
-
-		requestBody.Content = map[string]*openapi.MediaType{
-			core.ApplicationJson: {Schema: schema},
-		}
-		return openapi.NewReferenceableRequestBody(requestBody)
-	}
-
-	return nil
+	return openapi.NewReferenceableRequestBody(&openapi.RequestBody{
+		Required: true,
+		Content:  map[string]*openapi.MediaType{contentType: {Schema: schema}},
+	}), nil
 }
 
 func compileResponses(ctx context.Context, method *lang.FunctionDecl) *openapi.Responses {

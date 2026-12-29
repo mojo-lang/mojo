@@ -9,7 +9,11 @@ func EncodeHTTP{{.Label}}Request(_ context.Context,r *http.Request,request inter
  escapedPath=strings.ReplaceAll(escapedPath,{{printf "%q" (printf "{%s}" .FullName)}},url.PathEscape(fmt.Sprint({{.Extensions.ClientAccessor}})))
  {{end}}{{end}}
  if err:=setRequestPath(r,escapedPath);err!=nil{return err}
- values:=r.URL.Query()
+ values,queryErr:=url.ParseQuery(r.URL.RawQuery)
+ if queryErr!=nil{return fmt.Errorf("invalid request query")}
+ {{if .Extensions.Sensitive}}
+ for key:=range values { if key!="envelope"{return fmt.Errorf("unexpected request query")} }
+ {{end}}
  {{range .Parameters}}{{if and (eq .Location "query") (not .Extensions.ClientSkipQuery)}}
  if err:=addQueryValue(values,{{printf "%q" .Name}},{{.Extensions.ClientAccessor}});err!=nil{return err}
  {{end}}{{end}}
@@ -26,7 +30,7 @@ func EncodeHTTP{{.Label}}Request(_ context.Context,r *http.Request,request inter
  r.Header.Set("Content-Type","application/octet-stream")
  {{else}}
  body,err:=jsoniter.Marshal({{if .Body.IsNestedArray}}req.{{GoName .Body.Field.Name}}{{else}}{{.Extensions.ClientBodyAccessor}}{{end}})
- if err!=nil{return err}
+ if err!=nil{return fmt.Errorf("invalid request body")}
  r.Header.Set("Content-Type","application/json; charset=utf-8")
  {{end}}
  setRequestBody(r,body)
@@ -65,9 +69,9 @@ func NewHttpClient(instance string,options ...ClientOption)(*Endpoints,error){
 func newHTTP(instance string,config clientConfig)(*Endpoints,error){
  if !strings.Contains(instance,"://"){instance="http://"+instance}
  base,err:=url.Parse(instance)
- if err!=nil{return nil,err}
+ if err!=nil{return nil,fmt.Errorf("invalid HTTP base URL")}
  if (base.Scheme!="http" && base.Scheme!="https") || base.Host=="" || base.Fragment!="" {
-  return nil,fmt.Errorf("invalid HTTP base URL %q",instance)
+  return nil,fmt.Errorf("invalid HTTP base URL")
  }
  clientOptions:=[]httptransport.ClientOption{
   httptransport.SetClient(config.httpClient),
@@ -124,11 +128,11 @@ func addQueryValue(values url.Values,key string,value interface{})error{
   for i:=0;i<v.Len();i++{if err:=addQueryValue(values,key,v.Index(i).Interface());err!=nil{return err}}
   return nil
  }
- encoded,err:=jsoniter.Marshal(value);if err!=nil{return err}
+ encoded,err:=jsoniter.Marshal(value);if err!=nil{return fmt.Errorf("invalid query value")}
  if bytes.Equal(encoded,[]byte("null")){return nil}
  var text string
  if len(encoded)>0 && encoded[0]=='"'{
-  if err:=jsoniter.Unmarshal(encoded,&text);err!=nil{return err}
+  if err:=jsoniter.Unmarshal(encoded,&text);err!=nil{return fmt.Errorf("invalid query value")}
  }else{text=string(encoded)}
  values.Add(key,text)
  return nil
@@ -136,10 +140,10 @@ func addQueryValue(values url.Values,key string,value interface{})error{
 
 // HTTPError preserves both the transport status and the server's error body.
 type HTTPError struct {StatusCode int; Body string}
-func(e *HTTPError) Error()string{return fmt.Sprintf("HTTP %d: %s",e.StatusCode,e.Body)}
+func(e *HTTPError) Error()string{return fmt.Sprintf("HTTP %d",e.StatusCode)}
 
 func decodeHTTPResponse(r *http.Response,target interface{},enveloped,allowEmpty bool)error{
- body,err:=io.ReadAll(r.Body);if err!=nil{return err}
+ body,err:=io.ReadAll(r.Body);if err!=nil{return fmt.Errorf("cannot read HTTP response")}
  if r.StatusCode<200 || r.StatusCode>=300 {
   if len(body)>8192{body=body[:8192]}
   return &HTTPError{StatusCode:r.StatusCode,Body:string(body)}
@@ -150,14 +154,14 @@ func decodeHTTPResponse(r *http.Response,target interface{},enveloped,allowEmpty
  }
  if enveloped {
   var envelope struct{Data jsoniter.RawMessage}
-  if err:=jsoniter.Unmarshal(body,&envelope);err!=nil{return err}
+  if err:=jsoniter.Unmarshal(body,&envelope);err!=nil{return fmt.Errorf("invalid HTTP response")}
   if len(envelope.Data)==0 {
    if allowEmpty{return nil}
    return fmt.Errorf("HTTP response envelope has no data")
   }
   body=envelope.Data
  }
- if err:=jsoniter.Unmarshal(body,target);err!=nil{return fmt.Errorf("decode HTTP response: %w",err)}
+ if err:=jsoniter.Unmarshal(body,target);err!=nil{return fmt.Errorf("invalid HTTP response")}
  return nil
 }
 `

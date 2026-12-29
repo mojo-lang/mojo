@@ -184,8 +184,18 @@ func (s *Services) CompileMethod(ctx context.Context, decl *lang.FunctionDecl, s
 	registerType := func(t *lang.NominalType) {
 		if !t.IsScalar() && !t.IsMapType() && !t.IsArrayType() && !t.IsUnionType() && (len(t.PackageName) > 0 && t.PackageName != service.PackageFullName) {
 			goPackageName := lang.GetGoPackageName(t.PackageName)
-			if RegisterMessageGoPackageName(service.Interface.Name, t.Name, goPackageName) {
-				return
+			// The client and server may compile the same service in one process.
+			// Deduplicate within this output, not across previous builds.
+			RegisterMessageGoPackageName(service.Interface.Name, t.Name, goPackageName)
+			for _, m := range service.ImportedMessages {
+				if m.Name == t.Name && m.PackageName == t.PackageName {
+					return
+				}
+			}
+			for _, e := range service.ImportedEnums {
+				if e.Name == t.Name && e.PackageName == t.PackageName {
+					return
+				}
 			}
 
 			if len(t.GenericArguments) == 0 {
@@ -359,7 +369,7 @@ func (s *Services) CompileMethod(ctx context.Context, decl *lang.FunctionDecl, s
 					thisCtx = WithDataMethod(context.WithValues(ctx, "index", index), m)
 					binding, err := s.compileBindings(thisCtx, attribute.Name, value, decl)
 					if err != nil {
-						continue
+						return err
 					}
 
 					sort.Sort(binding.Parameters)
@@ -547,6 +557,15 @@ func (s *Services) compileBindings(ctx context.Context, methodName string, path 
 		Extensions: make(map[string]interface{}),
 	}
 
+	body, sensitive, err := compiler.ResolveHTTPBody(method, methodName, pathParams)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		binding.Extensions["BodyName"] = body.Name
+		binding.Extensions["Sensitive"] = sensitive
+	}
+
 	if d := dm.Request.Decl; d != nil {
 		err := d.EachField(func(decl *lang.ValueDecl) error {
 			return s.compileBindingParameter(ctx, decl, pathParams, nil, binding)
@@ -578,15 +597,8 @@ func (s *Services) compileBindings(ctx context.Context, methodName string, path 
 		}
 	}
 
-	if binding.Body == nil && http.CanCarryBody(binding.Verb) {
-		for _, parameter := range binding.Parameters {
-			goTypeName := parameter.GetGoTypeName()
-			if parameter.Location == "query" && len(GoPackageName(goTypeName)) > 0 &&
-				!(strings.HasPrefix(goTypeName, "map[") || strings.HasPrefix(goTypeName, "[]")) {
-				binding.Body = parameter
-				break
-			}
-		}
+	if body != nil && binding.Body == nil {
+		return nil, logs.NewErrorw("unresolved HTTP body", "method", method.Name, "parameter", body.Name)
 	}
 	switch strings.ToUpper(binding.Verb) {
 	case "POST", "PUT", "GET":
@@ -640,6 +652,13 @@ func (s *Services) compileBindingParameter(ctx context.Context, decl *lang.Value
 	}
 	param.FullName = strcase.ToSnake(strings.ReplaceAll(param.Field.FullName, ".", "_"))
 
+	if enclosing == nil && binding.Extensions["BodyName"] == decl.Name {
+		param.Location = "body"
+		binding.Body = param
+		binding.Parameters = append(binding.Parameters, param)
+		return nil
+	}
+
 	if v, e := lang.GetStringAttribute(decl.Type.Attributes, core.ExplodedAttributeFullName); e == nil {
 		param.Field.Exploded = true
 		param.Field.ExplodePrefix = v
@@ -661,19 +680,12 @@ func (s *Services) compileBindingParameter(ctx context.Context, decl *lang.Value
 		}
 	}
 
-	// TODO update sync with openapi, add request body
 	if pathParams[param.Field.Name] || pathParams[param.Field.FullName] {
 		param.Location = "path"
 	} else {
 		param.Location = "query"
 	}
 
-	if body := decl.Type.HasAttribute(http.BodyAttributeFullName); body {
-		binding.Body = param
-		if param.IsNestedArray() {
-			param.Location = "body"
-		}
-	}
 	binding.Parameters = append(binding.Parameters, param)
 
 	if fieldType := param.Field.GetType(); fieldType != nil && fieldType.Message != nil {

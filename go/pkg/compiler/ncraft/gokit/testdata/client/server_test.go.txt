@@ -1,0 +1,78 @@
+package svc
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	pb "example.com/acme/library/go/pkg/sample/v1"
+	"github.com/gorilla/mux"
+	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
+)
+
+func TestDecodeBody(t *testing.T) {
+	ctx := context.Background()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err := gz.Write([]byte(`{"token":"secret"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/sign?domain=one", &buf)
+	req.Header.Set("Content-Encoding", "gzip")
+	got, err := DecodeHTTPSignZeroRequest(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := got.(*pb.SignRequest)
+	if sign.GetDomain() != "one" || sign.GetInput().GetToken() != "secret" {
+		t.Fatal("failed to bind query and gzip body")
+	}
+
+	binary := []byte{0, 255, 1}
+	got, err = DecodeHTTPUploadZeroRequest(ctx, httptest.NewRequest("POST", "/bytes", bytes.NewReader(binary)))
+	if err != nil || !bytes.Equal(got.(*pb.UploadRequest).GetData(), binary) {
+		t.Fatalf("raw bytes: %v", err)
+	}
+
+	req = httptest.NewRequest("POST", "/lookup-health/name", nil)
+	got, err = DecodeHTTPLookupHealthZeroRequest(ctx, mux.SetURLVars(req, map[string]string{"book_name": "name"}))
+	if err != nil || got.(*pb.LookupHealthRequest).GetBook().GetName() != "name" {
+		t.Fatalf("nested path: %v", err)
+	}
+
+	got, err = DecodeHTTPCheckZeroRequest(ctx, httptest.NewRequest("POST", "/check", strings.NewReader(`{"name":"hello"}`)))
+	if err != nil || got.(*pb.CheckRequest).GetBook().GetName() != "hello" {
+		t.Fatalf("implicit body: %v", err)
+	}
+}
+
+func TestRejectConflictsAndRedactErrors(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ query, body string }{
+		{"?unknown=secret", "{}"}, {"?token=secret", "{}"}, {"?domain=%zz", "{}"},
+		{"", ""}, {"", " null "}, {"", `{"token":"secret"`},
+	} {
+		_, err := DecodeHTTPSignZeroRequest(ctx, httptest.NewRequest("POST", "/sign"+tc.query, strings.NewReader(tc.body)))
+		if !core.IsInvalidArgumentError(err) || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("expected a redacted argument error, got %v", err)
+		}
+	}
+	for _, key := range []string{"book", "BOOK.name", "book[name]"} {
+		_, err := DecodeHTTPCheckZeroRequest(ctx, httptest.NewRequest("POST", "/check?"+key+"=secret", strings.NewReader("{}")))
+		if !core.IsInvalidArgumentError(err) {
+			t.Fatalf("accepted conflicting parameter %s", key)
+		}
+	}
+	w := httptest.NewRecorder()
+	errorEncoder(ctx, errors.New("secret"), w)
+	if w.Code != 500 || strings.Contains(w.Body.String(), "secret") {
+		t.Fatal("unsafe internal error response")
+	}
+}

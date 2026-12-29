@@ -22,3 +22,6 @@ attribute style: String
 attribute header: TemplateHeader
 
 attribute fragment: TemplateString
+
+/// Values marked sensitive, including nested fields, must travel in a request body.
+attribute sensitive: Bool

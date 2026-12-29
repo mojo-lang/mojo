@@ -10,60 +10,76 @@ var ServerDecodeTemplate = `
 	func DecodeHTTP{{$binding.Label}}Request(_ context.Context, r *http.Request) (interface{}, error) {
 		var req {{GoPackageName $binding.Parent.Request.Name}}.{{GoName $binding.Parent.Request.Name}}
 		
-		ri := interface{}(&req)
-		if decoder, ok := ri.(nhttp.RequestDecoder); ok {
+		values, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			return nil, core.NewInvalidArgumentError("invalid request query")
+		}
+		{{if $binding.Body}}
+		for key := range values {
+			{{if $binding.Extensions.Sensitive}}
+			switch key {
+			case "envelope"{{range $binding.Parameters}}{{if and (eq .Location "query") (ne .Name "envelope")}}, "{{.Name}}"{{end}}{{end}}:
+			default:
+				return nil, core.NewInvalidArgumentError("unexpected request query")
+			}
+			{{else}}
+			if strings.EqualFold(key, "{{$binding.Body.Name}}") ||
+				strings.HasPrefix(strings.ToLower(key), "{{ToLower $binding.Body.Name}}.") ||
+				strings.HasPrefix(strings.ToLower(key), "{{ToLower $binding.Body.Name}}[") {
+				return nil, core.NewInvalidArgumentError("conflicting request sources")
+			}
+			{{end}}
+		}
+		{{end}}
+		if decoder, ok := interface{}(&req).(nhttp.RequestDecoder); ok {
 			if err := decoder.DecodeHttpRequest(r); err != nil {
-				return nil, nhttp.WrapError(err, 400, fmt.Sprintf("cannot decode the request to {{GoName $binding.Parent.Request.Name}} by customized RequestDecoder, err:%s", err.Error()))
+				return nil, core.NewInvalidArgumentError("invalid request")
 			}
 			return &req, nil
 		}
 
-		// to support gzip input
-		var reader io.ReadCloser
-		var err error 
-		switch r.Header.Get("Content-Encoding") {
-		case "gzip":
-			reader, err = gzip.NewReader(r.Body)
-			defer reader.Close()
-			if err != nil {
-				return nil, nhttp.WrapError(err, 400, "failed to read the gzip content")
-			}
-		default:
-			reader = r.Body
+		{{if $binding.Body}}
+		if r.Body == nil {
+			return nil, core.NewInvalidArgumentError("missing request body")
 		}
-
+		var reader io.Reader = r.Body
+		if r.Header.Get("Content-Encoding") == "gzip" {
+			compressed, err := gzip.NewReader(r.Body)
+			if err != nil {
+				return nil, core.NewInvalidArgumentError("invalid request encoding")
+			}
+			defer compressed.Close()
+			reader = compressed
+		}
 		buf, err := ioutil.ReadAll(reader)
 		if err != nil {
-			return nil, nhttp.WrapError(err, 400, "cannot read body of http request")
+			return nil, core.NewInvalidArgumentError("invalid request body")
 		}
-		if len(buf) > 0 {
-			{{- if and $binding.Body $binding.Body.IsRawStyle}}
-			req.{{GoName $binding.Body.Name}} = string(buf)
-			{{else}}
-			{{- if not $binding.Body}}
-			if err = jsoniter.ConfigFastest.Unmarshal(buf, &req); err != nil {
-			{{else}}
-			{{- if and (not $binding.Body.IsScalar) (not $binding.Body.IsNestedArray)}}
-			req.{{GoName $binding.Body.Name}} = {{if $binding.Body.IsMap}}make({{$binding.Body.GetGoTypeName}}){{else if $binding.Body.IsArray}}{{$binding.Body.GetGoTypeName}}{}{{else}}&{{$binding.Body.GetGoTypeName}}{}{{end}}
-			{{end -}}
-			if err = jsoniter.ConfigFastest.Unmarshal(buf, {{if or (or $binding.Body.IsMap $binding.Body.IsArray) $binding.Body.IsScalar}}&{{end}}req.{{GoName $binding.Body.Field.Name}}); err != nil {
-			{{end -}}
-				const size = 8196
-				if len(buf) > size {
-					buf = buf[:size]
-				}
-				return nil, nhttp.WrapError(err,
-					http.StatusBadRequest,
-					fmt.Sprintf("request body '%s': cannot parse non-json request body", buf),
-				)
-			}
-			{{end -}}
+		{{if $binding.Body.IsRawStyle}}
+		switch dst := interface{}(&req.{{GoName $binding.Body.Field.Name}}).(type) {
+		case *string:
+			*dst = string(buf)
+		case *[]byte:
+			*dst = buf
+		default:
+			return nil, core.NewInvalidArgumentError("invalid raw body type")
 		}
+		{{else}}
+		if len(buf) == 0 || bytes.Equal(bytes.TrimSpace(buf), []byte("null")) ||
+			jsoniter.ConfigFastest.Unmarshal(buf, &req.{{GoName $binding.Body.Field.Name}}) != nil {
+			return nil, core.NewInvalidArgumentError("invalid request body")
+		}
+		{{end}}
+		{{else}}
+		if r.ContentLength != 0 {
+			return nil, core.NewInvalidArgumentError("unexpected request body")
+		}
+		{{end}}
 
 		pathParams := mux.Vars(r)
 		_ = pathParams
 
-		queryParams := core.NewUrlQueryFrom(r.URL.Query())
+		queryParams := core.NewUrlQueryFrom(values)
 		_ = queryParams
 
 		parsedQueryParams := make(map[string]bool)
@@ -95,11 +111,11 @@ package svc
 
 import (
 	"bytes"
-	"encoding/json"
 	"compress/gzip"
 	"fmt"
 	"io/ioutil"
 	"net/http"
+	"net/url"
     "reflect"
 	"strconv"
 	"strings"
@@ -135,6 +151,8 @@ const contentType = "application/json; charset=utf-8"
 var (
 	_ = fmt.Sprint
 	_ = bytes.Compare
+	_ = gzip.NewReader
+	_ = url.ParseQuery
 	_ = strconv.Atoi
 	_ = httptransport.NewServer
 	_ = ioutil.NopCloser
@@ -168,7 +186,16 @@ func RegisterHttpHandler(router *mux.Router, endpoints Endpoints, tracer stdopen
 
 	addTracerOption := func(methodName string) []httptransport.ServerOption {
 	    if tracer != nil {
-	        return append(serverOptions, httptransport.ServerBefore(opentracing.HTTPToContext(tracer, methodName, logger)))
+	        // Trace only the operation and trace propagation headers. Even rejected
+            // requests may contain credentials in the URL or arbitrary headers.
+            trace := opentracing.HTTPToContext(tracer, methodName, log.NewNopLogger())
+            return append(serverOptions, httptransport.ServerBefore(func(ctx context.Context,r *http.Request) context.Context{
+                safe:=&http.Request{Method:r.Method,URL:&url.URL{Path:"/"+methodName},Header:make(http.Header)}
+                for _,key:=range []string{"Traceparent","Tracestate","Uber-Trace-Id","B3","X-B3-Traceid","X-B3-Spanid","X-B3-Sampled"} {
+                    if v:=r.Header.Get(key);v!=""{safe.Header.Set(key,v)}
+                }
+                return trace(ctx,safe)
+            }))
 	    }
 	    return serverOptions
 	}
@@ -189,24 +216,11 @@ func RegisterHttpHandler(router *mux.Router, endpoints Endpoints, tracer stdopen
 	{{- end}}
 }
 
-// ErrorEncoder writes the error to the ResponseWriter, by default a content
-// type of application/json, a body of json with key "error" and the value
-// error.Error(), and a status code of 500. If the error implements Headerer,
-// the provided headers will be applied to the response. If the error
-// implements json.Marshaler, and the marshaling succeeds, the JSON encoded
-// form of the error will be used. If the error implements StatusCoder, the
-// provided StatusCode will be used instead of 500.
+// Only public core errors may be included in the response.
 func errorEncoder(ctx context.Context, err error, w http.ResponseWriter) {
-	var e *core.Error
-	if core.IsError(err) {
-		if ce, ok := err.(*core.Error); ok {
-			e = ce
-		} else if ce, ok = errors.Unwrap(err).(*core.Error); ok {
-			e = ce
-		}
-	}
+	e := core.AsError(err)
 	if e == nil {
-		e = core.NewErrorFrom(500, "%s", err.Error())
+		e = core.NewErrorFrom(500, "operation failed")
 	}
 
 	w.Header().Set("Content-Type", contentType)
@@ -240,7 +254,7 @@ func errorEncoder(ctx context.Context, err error, w http.ResponseWriter) {
 
 		jsonBody, marshalErr := jsoniter.ConfigFastest.Marshal(response)
 		if marshalErr != nil {
-			logs.Warnw("failed to marshal the error response to json", "error", marshalErr)
+			logs.Warnw("failed to marshal error response")
 		} else {
 			body = jsonBody
 		}
@@ -248,12 +262,6 @@ func errorEncoder(ctx context.Context, err error, w http.ResponseWriter) {
 		if sc, ok := err.(httptransport.StatusCoder); ok {
 			code = sc.StatusCode()
 		}
-		if marshaler, ok := err.(json.Marshaler); ok {
-			if jsonBody, marshalErr := marshaler.MarshalJSON(); marshalErr == nil {
-				body = jsonBody
-			}
-		}
-
 		if jsonBody, marshalErr := jsoniter.ConfigFastest.Marshal(e); marshalErr == nil {
 			body = jsonBody
 		}
@@ -261,6 +269,16 @@ func errorEncoder(ctx context.Context, err error, w http.ResponseWriter) {
 
 	w.WriteHeader(code)
 	w.Write(body)
+}
+
+// Allocate through the field so the type always matches the generated API,
+// including its package aliases. Report whether the pointer was initially nil.
+func initHTTPParam[T any](dst **T) bool {
+	if *dst != nil {
+		return false
+	}
+	*dst = new(T)
+	return true
 }
 
 // Server Decode

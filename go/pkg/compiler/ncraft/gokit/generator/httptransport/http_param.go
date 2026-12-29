@@ -11,31 +11,25 @@ import (
 func createParamUnmarshaler(parameter *data.HTTPParameter, funcMap template.FuncMap) (string, error) {
 	initParent := `{{define "init_parent"}}{{if .GetEnclosingField}}
 	{{template "init_parent" .GetEnclosingField}}
-	if req.{{GoName .GetEnclosingField.FullName}} == nil {
-		req.{{GoName .GetEnclosingField.FullName}} = &{{.GetEnclosingField.GetGoTypeName}}{}
-	}{{end}}
+	initHTTPParam(&req.{{GoName .GetEnclosingField.FullName}}){{end}}
 {{end}}
 {{template "init_parent" .}}
-{{if .GetGoType.IsPointer}}{{ToLowerCamel .Field.FullName}}Initialized := false
-if req.{{GoName .Field.FullName}} == nil {
-    {{ToLowerCamel .Field.FullName}}Initialized = true
-    req.{{GoName .Field.FullName}} = &{{.GetGoType.Name}}{}
-}
+{{if .GetGoType.IsPointer}}{{ToLowerCamel .Field.FullName}}Initialized := initHTTPParam(&req.{{GoName .Field.FullName}})
 {{end}}`
 
 	query := `err = mjhttp.UnmarshalQueryParam(queryParams, {{if not .GetGoType.IsPointer}}&{{end}}req.{{GoName .Field.FullName}}, "{{.Name}}"{{if ne .Name .FullName}}, "{{.FullName}}"{{end}})
     {{if .GetGoType.IsPointer}}if err != nil {
         if core.IsNotFoundError(err) {
             if {{ToLowerCamel .Field.FullName}}Initialized {
-                req.{{GoName .GetField.Name}} = nil
+                req.{{GoName .Field.FullName}} = nil
             }
         } else {
-            return nil, nhttp.WrapError(err, 400, "cannot unmarshal the {{.Name}} {{if ne .Name .FullName}}or {{.FullName}}{{end}} query parameter")
+            return nil, core.NewInvalidArgumentError("invalid request parameter")
         }
     }
     {{- else -}}
     if err != nil && !core.IsNotFoundError(err) {
-        return nil, nhttp.WrapError(err, 400, "cannot unmarshal the {{.Name}} {{if ne .Name .FullName}}or {{.FullName}}{{end}} query parameter")
+        return nil, core.NewInvalidArgumentError("invalid request parameter")
     }
     {{end}}
 `
@@ -43,16 +37,16 @@ if req.{{GoName .Field.FullName}} == nil {
     {{if .GetGoType.IsPointer}}
      if err != nil {
         if core.IsNotFoundError(err) {
-            {{ToLowerCamel .Field.FullName}}Initialized {
-                req.{{GoName .GetField.Name}} = nil
+            if {{ToLowerCamel .Field.FullName}}Initialized {
+                req.{{GoName .Field.FullName}} = nil
             }
         } else {
-            return nil, nhttp.WrapError(err, 400, "cannot unmarshal the {{.Name}} {{if ne .Name .FullName}}or {{.FullName}}{{end}} query parameter")
+            return nil, core.NewInvalidArgumentError("invalid request parameter")
         }
     }
     {{- else -}}
     if err != nil && !core.IsNotFoundError(err) {
-        return nil, nhttp.WrapError(err, 400, "cannot unmarshal the {{.Name}} {{if ne .Name .FullName}}or {{.FullName}}{{end}} query parameter")
+        return nil, core.NewInvalidArgumentError("invalid request parameter")
     }
     {{end}}
 `

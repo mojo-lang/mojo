@@ -2,10 +2,12 @@ package converter
 
 import (
 	"github.com/mojo-lang/mojo/go/pkg/logs"
+	"github.com/mojo-lang/mojo/go/pkg/mojo/http"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/lang"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/protobuf/descriptor"
 
 	"github.com/mojo-lang/mojo/go/pkg/compiler/context"
+	openapi "github.com/mojo-lang/mojo/go/pkg/compiler/openapi/generator/compiler"
 	"github.com/mojo-lang/mojo/go/pkg/compiler/protobuf/decompiler"
 )
 
@@ -65,6 +67,26 @@ func (i Interface) compileMethod(ctx context.Context, method *lang.FunctionDecl,
 		err = Struct{}.Compile(inputCtx, req, input)
 		if err != nil {
 			return logs.NewErrorw("failed to compile request", "request", req.Name, "method", method.Name, "service", service.FullName, "error", err.Error())
+		}
+		// A bare array body needs its own JSON codec, including when the body
+		// was inferred for just one of the method's HTTP routes.
+		if req.Implicit && len(method.Signature.GetParameters()) == 1 && len(input.Fields) > 0 {
+			if array := input.Fields[0].NestedArray; array != nil && !array.HTTPBody {
+				for _, attr := range method.Attributes {
+					if attr.PackageName != "http" || !http.CanCarryBody(attr.Name) || len(attr.Arguments) == 0 {
+						continue
+					}
+					_, path := openapi.CompilePath(attr.Arguments[0].GetStringLiteralExpr().GetValue())
+					body, _, err := openapi.ResolveHTTPBody(method, attr.Name, path)
+					if err != nil {
+						return err
+					}
+					if body != nil {
+						array.HTTPBody = true
+						break
+					}
+				}
+			}
 		}
 		m.Input = input
 

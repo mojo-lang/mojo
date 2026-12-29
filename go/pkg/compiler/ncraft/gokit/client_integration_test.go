@@ -41,20 +41,29 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
  @http.post('/books')
  create_book(book: Book @1 @http.body) -> Book
  @http.post('/matrix')
- batch_matrix(rows: [[Int32]] @1 @http.body) -> [[Int32]]
+ batch_matrix(rows: [[Int32]] @1) -> [[Int32]]
  @http.delete('/books/{isbn}')
  delete_book(isbn: String @1)
  @http.post('/raw')
  raw_body(body: String @1 @http.body @http.style('raw')) -> Book
  @http.post('/lookup/{book.name}')
- lookup(book: Book @1 @http.body) -> Book
+ lookup(book: Book @1) -> Book
  rpc_only() -> Book
  @http.get('/fail')
  fail() -> Book
  }
- interface HealthService {
+ type Credentials { token: String @1 @http.sensitive }
+ interface Health {
  @http.get('/ping')
  ping() -> String
+ @http.post('/sign')
+ sign(domain: String @1, input: Credentials @2 @http.body) -> Book
+ @http.post('/bytes')
+ upload(data: Bytes @1 @http.body @http.style('raw')) -> Book
+ @http.post('/check')
+ check(book: Book @1) -> Book
+ @http.post('/lookup-health/{book.name}')
+ lookup_health(book: Book @1) -> Book
  }`)
 
 	// Exercise the actual build target. Dependency resolution runs below in the
@@ -123,16 +132,16 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
 	module, err := os.ReadFile(filepath.Join(output, "go.mod"))
 	require.NoError(t, err)
 	require.Contains(t, string(module), "example.com/acme/library/go => ../go")
-	moduleText := string(module) + "\nreplace github.com/mojo-lang/mojo/go => " + filepath.ToSlash(goRoot) + "\n"
+	replacements := "\nreplace github.com/mojo-lang/mojo/go => " + filepath.ToSlash(goRoot) + "\n"
 	// Allow integration against an unpublished NCraft runtime checkout without
 	// putting a machine-specific replacement in generated projects.
 	if ncraftRoot := os.Getenv("NCRAFT_GO_ROOT"); ncraftRoot != "" {
 		ncraftRoot, err = filepath.Abs(ncraftRoot)
 		require.NoError(t, err)
 		require.FileExists(t, filepath.Join(ncraftRoot, "go.mod"))
-		moduleText += fmt.Sprintf("replace github.com/ncraft-io/ncraft/go => %q\n", filepath.ToSlash(ncraftRoot))
+		replacements += fmt.Sprintf("replace github.com/ncraft-io/ncraft/go => %q\n", filepath.ToSlash(ncraftRoot))
 	}
-	write("client-go/go.mod", moduleText)
+	write("client-go/go.mod", string(module)+replacements)
 	sum, err := os.ReadFile(filepath.Join(goRoot, "go.sum"))
 	require.NoError(t, err)
 	write("client-go/go.sum", string(sum))
@@ -161,4 +170,36 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
 		require.NotContains(t, string(content), "service-go/")
 		return nil
 	}))
+
+	// Compile and run actual server transports as well. They need a runtime
+	// with RequestToContext and BoundResponseWriter.
+	serviceRoot := filepath.Join(root, "service-go")
+	for _, service := range compiled {
+		if service.Interface.Name == "Health" {
+			require.NoError(t, gokit.GenerateService(service, gokit.Options{
+				Output: serviceRoot, Repository: "example.com/acme/library/service-go",
+				ApiRepository: options.ApiRepository, MixedInAPI: true,
+			}))
+		}
+	}
+	write("service-go/go.mod", `module example.com/acme/library/service-go
+
+go 1.26.0
+
+require (
+ example.com/acme/library/go v0.0.0
+ github.com/ncraft-io/ncraft/go v0.0.0-20261106091304-b791fa56b70f
+)
+replace example.com/acme/library/go => ../go
+`+replacements)
+	write("service-go/go.sum", string(sum))
+	serverTests, err := os.ReadFile("testdata/client/server_test.go.txt")
+	require.NoError(t, err)
+	write("service-go/pkg/health-service/svc/server_test.go", string(serverTests))
+	cmd = exec.Command("go", "test", "-mod=mod", "./pkg/health-service/svc")
+	cmd.Dir = serviceRoot
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	result, err = cmd.CombinedOutput()
+	require.NoError(t, err, string(result))
+	t.Log(string(result))
 }
