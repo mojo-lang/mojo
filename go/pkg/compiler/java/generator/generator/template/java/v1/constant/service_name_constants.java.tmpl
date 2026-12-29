@@ -19,10 +19,10 @@ package {{.JavaServicePackageName}}.constant;
 
 public class ServiceNameConstants {
 
-    {{range $s := $.Services}}
+    {{- range $s := $.Services}}
     /**
      * service id of {{$s.Interface.Name}}
      */
     public static final String SERVICE_{{ToUpper $s.Interface.Name}} = "{{$s.PackageFullName}}.{{$s.Interface.Name}}";
-    {{end}}
+    {{- end}}
 }

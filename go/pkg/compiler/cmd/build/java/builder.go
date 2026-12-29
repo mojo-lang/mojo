@@ -11,8 +11,10 @@ import (
 	"strings"
 
 	"github.com/mojo-lang/mojo/go/pkg/compiler/cmd/build/builder"
+	"github.com/mojo-lang/mojo/go/pkg/compiler/context"
 	gogen "github.com/mojo-lang/mojo/go/pkg/compiler/go/generator/generator"
 	"github.com/mojo-lang/mojo/go/pkg/compiler/java/generator"
+	"github.com/mojo-lang/mojo/go/pkg/compiler/ncraft/compiler"
 	"github.com/mojo-lang/mojo/go/pkg/compiler/util"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/lang"
@@ -23,6 +25,7 @@ type Builder struct {
 	builder.Builder
 	Output string
 	Files  []*descriptor.File
+	Feign  bool
 }
 
 func (b Builder) outputDirectory() string {
@@ -195,12 +198,29 @@ func writeJavaFiles(output, packageName string, files util.GeneratedFiles) error
 }
 
 func (b Builder) Build() error {
-	if !b.APIEnabled {
+	if !b.APIEnabled && !b.Feign {
 		return nil
 	}
 	if b.Package == nil {
 		return fmt.Errorf("cannot generate Java without a Mojo package")
 	}
 	output := b.outputDirectory()
-	return b.protocJava(output)
+	if b.APIEnabled {
+		if err := b.protocJava(output); err != nil {
+			return err
+		}
+	}
+	if !b.Feign {
+		return nil
+	}
+	services, err := compiler.CompilePackage(context.Empty(), b.Package)
+	if err != nil {
+		return err
+	}
+	files, err := generator.FeignFiles(services)
+	if err != nil {
+		return err
+	}
+	// The gRPC and Feign targets can be built separately.
+	return writeJavaFiles(output, "feign-"+b.Package.FullName, files)
 }

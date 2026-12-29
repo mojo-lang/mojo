@@ -1,26 +1,49 @@
 package generator
 
 import (
-	"github.com/mojo-lang/mojo/go/pkg/compiler/java/generator/data"
-	"github.com/mojo-lang/mojo/go/pkg/compiler/java/generator/generator"
-	"github.com/mojo-lang/mojo/go/pkg/compiler/util"
-	"github.com/mojo-lang/mojo/go/pkg/logs"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
+
+	"github.com/mojo-lang/mojo/go/pkg/compiler/java/generator/data"
+	"github.com/mojo-lang/mojo/go/pkg/compiler/java/generator/generator"
+	"github.com/mojo-lang/mojo/go/pkg/compiler/util"
+	"github.com/mojo-lang/mojo/go/pkg/logs"
 )
 
 func GenerateService(services []*data.Service, output string) error {
-	d := toData(services)
-	return generate(d, output)
+	files, err := FeignFiles(services)
+	if err != nil {
+		return err
+	}
+	guard := &util.PathGuard{DisableClear: true}
+	for _, file := range files {
+		if err := file.WriteTo(output, guard); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func toData(services []*data.Service) *data.Data {
 	ss := make(map[string][]*data.Service)
 	for _, service := range services {
-		ss[service.PackageFullName] = append(ss[service.PackageFullName], service)
+		// RPC-only methods have no Spring MVC mapping or fallback.
+		iface := *service.Interface
+		iface.Methods = nil
+		for _, method := range service.Interface.Methods {
+			if method.GetFirstBinding() != nil {
+				iface.Methods = append(iface.Methods, method)
+			}
+		}
+		if len(iface.Methods) != 0 {
+			client := *service
+			client.Interface = &iface
+			ss[service.PackageFullName] = append(ss[service.PackageFullName], &client)
+		}
 	}
 
 	d := &data.Data{}
@@ -38,30 +61,19 @@ func toData(services []*data.Service) *data.Data {
 		}
 	}
 
+	sort.Slice(d.Packages, func(i, j int) bool {
+		return d.Packages[i].FullPackageName < d.Packages[j].FullPackageName
+	})
 	return d
 }
 
-func generate(d *data.Data, output string) error {
+// FeignFiles renders the versioned HTTP clients separately from protoc output.
+func FeignFiles(services []*data.Service) (util.GeneratedFiles, error) {
 	gen := &generator.Generator{}
-	err := gen.Generate(d)
-	if err != nil {
-		return err
+	if err := gen.Generate(toData(services)); err != nil {
+		return nil, err
 	}
-
-	var files util.GeneratedFiles
-	files = append(files, gen.Files...)
-
-	guard := &util.PathGuard{
-		DisableClear: true,
-		Suffixes:     []string{".java"},
-	}
-
-	for _, f := range files {
-		if err = f.WriteTo(output, guard); err != nil {
-			return err
-		}
-	}
-	return nil
+	return gen.Files, nil
 }
 
 func UpdateProtoJavaFiles(dir string) error {

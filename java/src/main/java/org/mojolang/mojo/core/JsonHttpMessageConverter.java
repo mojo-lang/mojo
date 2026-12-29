@@ -2,8 +2,10 @@ package org.mojolang.mojo.core;
 
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONException;
+import com.alibaba.fastjson2.JSONObject;
 import com.alibaba.fastjson2.JSONPObject;
 import com.alibaba.fastjson2.support.config.FastJsonConfig;
+import com.google.protobuf.Message;
 import com.google.protobuf.MessageOrBuilder;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpHeaders;
@@ -17,14 +19,10 @@ import org.springframework.http.converter.HttpMessageNotWritableException;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.util.List;
-
-import com.google.protobuf.Message;
-import com.google.protobuf.MessageOrBuilder;
 
 /**
  * Fastjson for Spring MVC Converter.
@@ -98,56 +96,53 @@ public class JsonHttpMessageConverter
     }
 
     private java.lang.Object readType(Type type, HttpInputMessage inputMessage) {
-        try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-            InputStream in = inputMessage.getBody();
-
-            byte[] buf = new byte[1024 * 64];
-            for (; ; ) {
-                int len = in.read(buf);
-                if (len == -1) {
-                    break;
+        try {
+            byte[] bytes = inputMessage.getBody().readAllBytes();
+            if (type instanceof Class<?> cls && Message.class.isAssignableFrom(cls)) {
+                return JsonFormat.parser().fromJSON(new String(bytes, config.getCharset()), cls.asSubclass(Message.class));
+            }
+            if (type instanceof ParameterizedType param && param.getActualTypeArguments().length == 1
+                    && param.getActualTypeArguments()[0] instanceof Class<?> item && Message.class.isAssignableFrom(item)) {
+                Class<? extends Message> message = item.asSubclass(Message.class);
+                if (param.getRawType() instanceof Class<?> raw && List.class.isAssignableFrom(raw)) {
+                    return JsonFormat.parser().listFromJSON(new String(bytes, config.getCharset()), message);
                 }
-
-                if (len > 0) {
-                    baos.write(buf, 0, len);
+                if (param.getRawType() == Result.class || param.getRawType() == Pagination.class) {
+                    return readEnvelope(JSON.parseObject(bytes), param.getRawType(), message);
                 }
             }
-
-
-            if (type instanceof Class && Message.class.isAssignableFrom((Class<?>) type)) {
-                return JsonFormat.parser().fromJSON(baos.toString(), (Class<? extends Message>) type);
-            }
-            if (type instanceof ParameterizedType) {
-                final ParameterizedType paramType = (ParameterizedType) type;
-
-                if (List.class.isAssignableFrom((Class<?>) paramType.getRawType())) {
-                    final Type argument = paramType.getActualTypeArguments()[0];
-                    if (Message.class.isAssignableFrom((Class<?>) argument)) {
-                        return  JsonFormat.parser().listFromJSON (baos.toString(), (Class<? extends Message>) argument);
-                    }
-                }
-//                if (Pagination.class.isAssignableFrom((Class<?>) paramType.getRawType())) {
-//                    final Type argument = paramType.getActualTypeArguments()[0];
-//                    if (Message.class.isAssignableFrom((Class<?>) argument)) {
-//                        return JsonFormat.parser().paginationFromJSON(baos.toString(), (Class<? extends  Message>) argument);
-//                    }
-//                }
-//
-//                if (Result.class.isAssignableFrom((Class<?>) paramType.getRawType())) {
-//                    final Type argument = paramType.getActualTypeArguments()[0];
-//                    if (Message.class.isAssignableFrom((Class<?>) argument)) {
-//                        return JsonFormat.parser().resultFromJSON(baos.toString(), (Class<? extends  Message>) argument);
-//                    }
-//                }
-            }
-
-            byte[] bytes = baos.toByteArray();
             return JSON.parseObject(bytes, type, config.getDateFormat(), config.getReaderFilters(), config.getReaderFeatures());
         } catch (JSONException ex) {
             throw new HttpMessageNotReadableException("JSON parse error: " + ex.getMessage(), ex, inputMessage);
         } catch (IOException ex) {
             throw new HttpMessageNotReadableException("I/O error while reading input message", ex, inputMessage);
         }
+    }
+
+    // Fastjson can read the envelope but cannot populate immutable protobuf fields.
+    private static <T extends Message> java.lang.Object readEnvelope(JSONObject envelope, Type raw, Class<T> item)
+            throws IOException {
+        if (envelope == null) {
+            return null;
+        }
+        // NCraft emits an HTTP status or a domain-qualified decimal code.
+        String status = envelope.getString("code");
+        int code;
+        try {
+            code = status == null ? 0 : Integer.parseInt(status.substring(status.lastIndexOf('.') + 1));
+        } catch (NumberFormatException ex) {
+            throw new IOException("Invalid result code", ex);
+        }
+        String message = envelope.getString("message");
+        java.lang.Object data = envelope.get("data");
+        JsonFormat.Parser parser = JsonFormat.parser().ignoringUnknownFields();
+        if (raw == Pagination.class) {
+            List<T> rows = data == null ? null : parser.listFromJSON(JSON.toJSONString(data), item);
+            return new Pagination<>(code, message, envelope.getIntValue("totalCount"),
+                    envelope.getString("nextPageToken"), rows);
+        }
+        T value = data == null ? null : parser.fromJSON(JSON.toJSONString(data), item);
+        return new Result<>(code, message, value);
     }
 
     @Override

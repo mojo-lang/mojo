@@ -45,6 +45,7 @@ type Builder struct {
 	APIEnabled      bool
 	GoEnabled       bool
 	JavaEnabled     bool
+	FeignEnabled    bool
 	ProtobufEnabled bool
 
 	NcraftAllEnabled     bool
@@ -78,6 +79,8 @@ func (b *Builder) Execute() error {
 		case "java":
 			b.JavaEnabled = true
 			b.ProtobufEnabled = true
+		case "feign":
+			b.FeignEnabled = true
 		case "protobuf":
 			b.ProtobufEnabled = true
 		case "ncraft":
@@ -230,6 +233,7 @@ func (b *Builder) buildJava() error {
 		Builder: builder.Builder{PWD: b.Pwd, Path: b.Path, Package: b.Package, APIEnabled: b.JavaEnabled},
 		Output:  b.Output,
 		Files:   b.Files,
+		Feign:   b.FeignEnabled,
 	}.Build()
 }
 

@@ -11,6 +11,9 @@ import (
 	"strings"
 )
 
+//go:embed template/java/v1/FeignClientConfig.java.tmpl
+var javaFeignClientConfigFile string
+
 //go:embed template/java/v1/SERVICE_http.java.tmpl
 var javaServiceHttpFile string
 

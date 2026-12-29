@@ -34,6 +34,20 @@ Core packages use the stable `org.mojolang.mojo.*` namespace, independently of
 the organization names in their metadata. `mojo.core` also generates
 `org.mojolang.mojo.MojoProtos` from the handwritten custom-options proto.
 
+## Spring Cloud OpenFeign
+
+In a service project run `mojo build -t java,feign .` to generate the Java
+messages, gRPC stubs and Spring MVC clients together. Use `-t feign` alone to
+refresh only the HTTP interfaces, fallback factories, service constants and
+client-specific encoder/decoder configuration. The Feign manifest is separate
+from the Protobuf manifest, so rebuilding one target preserves the other.
+The CLI uses the first HTTP binding per method and skips RPC-only methods.
+
+The consuming Maven module needs Spring Cloud OpenFeign and
+`org.mojolang.mojo:mojo:0.1.2`. The converter decodes NCraft envelopes into
+`Result<T>` and `Pagination<T>` using the Protobuf parser for message data.
+Client configuration is scoped through `@FeignClient`.
+
 ## ANTLR
 
 Run from any directory:
@@ -65,7 +79,7 @@ Use a JDK 17 or newer supported by the configured Lombok version and Maven:
 ```sh
 mvn -f java/pom.xml test
 mvn -f java/pom.xml package
-# Install org.mojolang.mojo:mojo:0.1.1 before building local consumers.
+# Install org.mojolang.mojo:mojo:0.1.2 before building local consumers.
 mvn -f java/pom.xml install
 ```
 

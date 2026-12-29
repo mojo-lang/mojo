@@ -17,8 +17,6 @@
 
 package {{.Java.ServicePackageName}}.factory;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.cloud.openfeign.FallbackFactory;
 import org.springframework.stereotype.Component;
 import java.util.List;
@@ -29,21 +27,21 @@ import org.mojolang.mojo.core.ErrorException;
 import org.mojolang.mojo.core.ErrorCodes;
 import org.mojolang.mojo.core.Pagination;
 import {{.Java.PackageName}}.*;
-import {{.Java.ServicePackageName}}.{{ToCamel .Interface.Name}}Http;
+import {{.Java.ServicePackageName}}.*;
 
 @Component
 public class {{ToCamel .Interface.Name}}HttpFallbackFactory implements FallbackFactory<{{ToCamel .Interface.Name}}Http> {
-    private static final Logger log = LoggerFactory.getLogger({{ToCamel .Interface.Name}}HttpFallbackFactory.class);
 
     @Override
     public {{ToCamel .Interface.Name}}Http create(Throwable throwable) {
         return new {{ToCamel .Interface.Name}}Http() {
-            {{range $m := $.Interface.Methods}}
+            {{- range $m := $.Interface.Methods}}
+
             @Override
             public {{$m.Response.Java.Name}} {{ToLowerCamel $m.Name}}({{range $i, $f := $m.Request.Fields}}{{if gt $i 0}}, {{end}}{{$f.Type.Java.Name}} {{ToLowerCamel $f.Name}}{{end}}) {
-                 return {{$m.Response.Java.RawName}}.fail(new ErrorException(ErrorCodes.INTERNAL_ERROR, "failed to {{$m.Name}}."));
+                return {{$m.Response.Java.RawName}}.fail(new ErrorException(ErrorCodes.INTERNAL_ERROR, "failed to {{$m.Name}}."));
             }
-            {{end}}
+            {{- end}}
         };
     }
 }

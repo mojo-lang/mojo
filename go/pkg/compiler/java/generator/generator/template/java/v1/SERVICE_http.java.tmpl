@@ -30,14 +30,14 @@ import {{.Java.PackageName}}.*;
 import {{.Java.ServicePackageName}}.constant.ServiceNameConstants;
 import {{.Java.ServicePackageName}}.factory.{{ToCamel .Interface.Name}}HttpFallbackFactory;
 
-
 @Component
 @FeignClient(contextId = "{{ToLowerCamel .Interface.Name}}HttpClient", value = ServiceNameConstants.SERVICE_{{ToUpper .Interface.Name}}, fallbackFactory = {{ToCamel .Interface.Name}}HttpFallbackFactory.class, configuration = FeignClientConfig.class)
 @ConditionalOnMissingClass("{{.Java.PackageName}}.service.{{ToCamel .Interface.Name}}HttpImpl")
-public interface {{.Interface.BaredName}}Http {
-    {{range $m := $.Interface.Methods}}
-    {{if $m.GetFirstBinding.Response.Body}}@ResponseBody{{end}}
-    @{{$m.GetFirstBinding.Java.RequestMappingName}}("{{$m.GetFirstBinding.Path}}")
-    {{$m.Response.Java.Name}} {{ToLowerCamel $m.Name}}({{range $i, $f := $m.Request.Fields}}{{if gt $i 0}}, {{printf "\n\t\t\t\t"}}{{end}}{{if $f.JavaRequestBody}}@RequestBody {{else if $f.HasJavaParamBinding}}{{$f.JavaParamBinding}} {{end}}{{$f.Type.Java.Name}} {{ToLowerCamel $f.Name}}{{end}});
-    {{end}}
+public interface {{ToCamel .Interface.Name}}Http {
+    {{- range $m := $.Interface.Methods}}
+
+    {{with $m.GetFirstBinding}}{{if .Response.Body}}@ResponseBody
+    {{end}}{{if .Java.RequestMappingName}}@{{.Java.RequestMappingName}}("{{.Path}}"){{else}}@RequestMapping(method = RequestMethod.{{ToUpper .Verb}}, value = "{{.Path}}"){{end}}{{end}}
+    {{$m.Response.Java.Name}} {{ToLowerCamel $m.Name}}({{range $i, $f := $m.Request.Fields}}{{if gt $i 0}},{{printf "\n            "}}{{end}}{{if $f.JavaRequestBody}}@RequestBody {{else if $f.HasJavaParamBinding}}{{$f.JavaParamBinding}} {{end}}{{$f.Type.Java.Name}} {{ToLowerCamel $f.Name}}{{end}});
+    {{- end}}
 }

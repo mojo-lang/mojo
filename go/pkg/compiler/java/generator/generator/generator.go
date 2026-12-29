@@ -1,12 +1,12 @@
 package generator
 
 import (
-	"github.com/mojo-lang/mojo/go/pkg/compiler/java/generator/data"
-	"github.com/mojo-lang/mojo/go/pkg/mojo/core/strcase"
-	"github.com/mojo-lang/mojo/go/pkg/mojo/lang"
 	"path"
 
+	"github.com/mojo-lang/mojo/go/pkg/compiler/java/generator/data"
 	"github.com/mojo-lang/mojo/go/pkg/compiler/util"
+	"github.com/mojo-lang/mojo/go/pkg/mojo/core/strcase"
+	"github.com/mojo-lang/mojo/go/pkg/mojo/lang"
 )
 
 type Generator struct {
@@ -26,8 +26,9 @@ func (g *Generator) generateWithPackage(sp *data.ServicePackage, fileName string
 		}
 
 		g.Files = append(g.Files, &util.GeneratedFile{
-			Name:    path.Join("src/main/java", packageToPath(sp.JavaPackageName), pathName, fileName),
-			Content: str,
+			Name:                path.Join("src/main/java", packageToPath(sp.JavaServicePackageName), pathName, fileName),
+			Content:             str,
+			SkipIfUserCodeMixed: true,
 		})
 	}
 	return nil
@@ -42,8 +43,9 @@ func (g *Generator) generateWithService(sp *data.ServicePackage, service *data.S
 		}
 
 		g.Files = append(g.Files, &util.GeneratedFile{
-			Name:    path.Join("src/main/java", packageToPath(sp.JavaServicePackageName), pathName, fileName),
-			Content: str,
+			Name:                path.Join("src/main/java", packageToPath(sp.JavaServicePackageName), pathName, fileName),
+			Content:             str,
+			SkipIfUserCodeMixed: true,
 		})
 	}
 	return nil
@@ -51,8 +53,12 @@ func (g *Generator) generateWithService(sp *data.ServicePackage, service *data.S
 
 func (g *Generator) Generate(d *data.Data) error {
 	for _, sp := range d.Packages {
-		err := g.generateWithPackage(sp, "ServiceNameConstants", "v1/constant/", javaServiceNameConstantsFile)
+		err := g.generateWithPackage(sp, "ServiceNameConstants", "constant", javaServiceNameConstantsFile)
 		if err != nil {
+			return err
+		}
+
+		if err = g.generateWithPackage(sp, "FeignClientConfig", "", javaFeignClientConfigFile); err != nil {
 			return err
 		}
 
