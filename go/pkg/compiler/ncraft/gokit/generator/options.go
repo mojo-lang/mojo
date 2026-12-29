@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	jsoniter "github.com/json-iterator/go"
 	"github.com/mojo-lang/mojo/go/pkg/logs"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core/strcase"
 	"github.com/pkg/errors"
@@ -68,7 +69,49 @@ func (o *Options) GenerateService(ds *data.Service) ([]*util.GeneratedFile, erro
 	if err != nil {
 		return nil, err
 	}
+	contracts, err := o.GenerateIAM(ds, true)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, contracts...)
 	return append(files, models...), nil
+}
+
+// GenerateIAM compiles the same private review artifacts for API-only and
+// server builds. Only the server target writes the Go binding.
+func (o *Options) GenerateIAM(ds *data.Service, withDescriptor bool) ([]*util.GeneratedFile, error) {
+	var files []*util.GeneratedFile
+	manifest, err := ds.CompileIAM()
+	if err != nil {
+		return nil, err
+	}
+	if manifest != nil {
+		fields, err := ds.CompileIAMFields(manifest)
+		if err != nil {
+			return nil, err
+		}
+		if err := o.checkIAMFields(fields); err != nil {
+			return nil, err
+		}
+		descriptor, err := iamDescriptor(ds, manifest, fields)
+		if err != nil {
+			return nil, err
+		}
+		if withDescriptor {
+			files = append(files, descriptor)
+		}
+		mapping, err := jsoniter.MarshalIndent(fields, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, &util.GeneratedFile{Name: "iam/fields/" + manifest.Service + ".json", Reader: bytes.NewReader(append(mapping, '\n'))})
+		body, err := jsoniter.MarshalIndent(manifest, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, &util.GeneratedFile{Name: "iam/" + manifest.Service + ".json", Reader: bytes.NewReader(append(body, '\n'))})
+	}
+	return files, nil
 }
 
 // GenerateModelPackage supports backend packages containing only entities.

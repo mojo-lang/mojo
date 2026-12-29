@@ -85,6 +85,13 @@ func newClientConfig(options []ClientOption)(clientConfig,error){
   if option==nil{return config,fmt.Errorf("nil client option")}
   if err:=option(&config);err!=nil{return config,err}
  }
+ {{if .Interface.ManagedIAM}}
+ // Credentials may only be sent to the reviewed endpoint. Never mutate
+ // http.DefaultClient or a caller-owned client.
+ client:=*config.httpClient
+ client.CheckRedirect=func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}
+ config.httpClient=&client
+ {{end}}
  return config,nil
 }
 
@@ -117,5 +124,6 @@ func(c clientConfig) dialGRPC(ctx context.Context,target string)(*grpc.ClientCon
   // Wait for connection setup so the configured deadline bounds the dial.
   options=append([]grpc.DialOption{grpc.WithBlock()},options...)
  }
+ {{if .Interface.ManagedIAM}}options=append(append([]grpc.DialOption{},options...),grpc.WithDisableRetry()){{end}}
  return grpc.DialContext(ctx,target,options...)
 }

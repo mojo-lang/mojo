@@ -175,3 +175,11 @@ package mojo.net {
     repository: 'github.com/mojo-lang/mojo'
 }
 
+/// Service authorization declaration attributes.
+package mojo.iam {
+    version: '0.1.0'
+    dependencies: {
+        'mojo.core': {repository: 'github.com/mojo-lang/mojo', version: '^0.1'}
+    }
+    repository: 'github.com/mojo-lang/mojo'
+}

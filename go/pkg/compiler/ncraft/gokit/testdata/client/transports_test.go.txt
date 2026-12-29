@@ -79,6 +79,38 @@ func TestHTTP(t *testing.T){
  if _,err:=NewHttpClient("ftp://example.com");err==nil{t.Fatal("invalid URL")}
 }
 
+func TestHTTPPageMetadata(t *testing.T){
+ for _,tc:=range []struct{
+  name,body string
+  envelope bool
+  totals []string
+  link string
+  count int32
+  token string
+  invalid bool
+ }{
+  {name:"first",body:`[{"name":"A"}]`,totals:[]string{"3"},link:`</books?next-page-token=p%2B1>; rel="next"`,count:3,token:"p+1"},
+  {name:"alternate",body:`[]`,totals:[]string{"12"},link:`</books?page_token=2>; rel=next`,count:12,token:"2"},
+  {name:"envelope",body:`{"data":[],"totalCount":4,"nextPageToken":"x"}`,envelope:true,count:4,token:"x"},
+  {name:"empty",body:`[]`},
+  {name:"negative",body:`[]`,totals:[]string{"-7"},invalid:true},
+  {name:"duplicate",body:`[]`,totals:[]string{"1","2"},invalid:true},
+  {name:"overflow",body:`{"data":[],"totalCount":2147483648}`,envelope:true,invalid:true},
+  {name:"ambiguous token",body:`[]`,link:`</books?page_token=x&page_token=y>; rel="next"`,invalid:true},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   h:=make(http.Header)
+   for _,v:=range tc.totals{h.Add("X-Total-Count",v)}
+   if tc.link!=""{h.Set("Link",tc.link)}
+   r,err:=decodeHTTPListBooksResponse(&http.Response{StatusCode:200,Header:h,Body:io.NopCloser(strings.NewReader(tc.body))},tc.envelope)
+   if tc.invalid {if err==nil||r!=nil{t.Fatalf("unexpected success %v",r)};return}
+   if err!=nil {t.Fatal(err)}
+   page:=r.(*pb.ListBooksResponse)
+   if page.GetTotalCount()!=tc.count || page.GetNextPageToken()!=tc.token {t.Fatalf("page metadata lost %v",page)}
+  })
+ }
+}
+
 type server struct{pb.UnimplementedBookServiceServer}
 func matrixRequest()*pb.BatchMatrixRequest{
  return &pb.BatchMatrixRequest{Rows:[]*core.Int32Values{{Vals:[]int32{0,1}}, {}, {Vals:[]int32{1}}}}

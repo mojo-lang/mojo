@@ -181,6 +181,11 @@ func (b *Builder) buildOutputs() error {
 			}
 		}
 	}
+	if b.APIEnabled && !b.NcraftAllEnabled && !b.NcraftServiceEnabled && hasIAM(b.Package) {
+		if err := b.buildGokit("iam"); err != nil {
+			return err
+		}
+	}
 	if b.NcraftAllEnabled || b.NcraftClientEnabled {
 		if err := b.buildGokit("client"); err != nil {
 			return err
@@ -287,4 +292,20 @@ func (b *Builder) buildGokit(ncraftType string) error {
 		Output:     b.Output,
 		Repository: b.Repository,
 	}.Build()
+}
+
+// Unmanaged API builds must not depend on service templates or create a
+// service module. Inspect only the requested package, never its dependencies.
+func hasIAM(pkg *lang.Package) bool {
+	for _, p := range pkg.GetAllPackageArray() {
+		for _, file := range p.SourceFiles {
+			for _, stmt := range file.Statements {
+				decl := stmt.GetDeclaration().GetInterfaceDecl()
+				if decl != nil && lang.HasAttribute(decl.Attributes, "iam.protected") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

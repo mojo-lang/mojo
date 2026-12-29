@@ -38,7 +38,7 @@ func getPackageImport(pkg *lang.Package) string {
 
 func (b Builder) Build() error {
 	switch b.Type {
-	case "", "service", "client":
+	case "", "service", "client", "iam":
 	default:
 		return fmt.Errorf("unsupported ncraft build type %q; use service or client", b.Type)
 	}
@@ -102,6 +102,9 @@ func (b Builder) Build() error {
 		return nil
 	}
 
+	if b.Type == "iam" {
+		return gokit.GenerateManifests(services, conf)
+	}
 	prefixPath := b.Output
 	if !strings.HasSuffix(prefixPath, "/") {
 		prefixPath += "/"

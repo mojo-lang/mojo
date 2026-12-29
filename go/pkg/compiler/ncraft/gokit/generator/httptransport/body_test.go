@@ -43,6 +43,9 @@ func TestHTTPBodyContract(t *testing.T) {
  run(item: Item @1)
  @http.post('/upload')
  upload(data: Bytes @1 @http.body @http.style('raw'))`, ""},
+		{"write mask", `@http.put('/a')
+ @http.patch('/b')
+ run(input: Item @1 @http.body, update_mask: FieldMask @2)`, ""},
 		{"aliases", `@http.post('/a')
  @http.post('/b/{domain}')
  run(domain: String @1,input: Input @2 @http.body)`, ""},
@@ -80,6 +83,18 @@ interface Test {
 			require.Len(t, compiled, 1)
 			bindings := compiled[0].Interface.Methods[0].Bindings
 			require.Len(t, bindings, 2)
+			if tc.name == "write mask" {
+				g, err := httptransport.NewServerHttpTransport(compiled[0])
+				require.NoError(t, err)
+				reader, err := g.Render("", compiled[0])
+				require.NoError(t, err)
+				src, err := io.ReadAll(reader)
+				require.NoError(t, err)
+				require.Contains(t, string(src), `key != "update_mask"`)
+				require.Contains(t, string(src), `len(masks) != 1`)
+				require.Contains(t, string(src), `UnmarshalQueryParam(queryParams, req.UpdateMask, "update_mask")`)
+				return
+			}
 			if tc.name == "implicit aliases" {
 				require.NotNil(t, bindings[0].Body)
 				require.Nil(t, bindings[1].Body)

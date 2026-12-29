@@ -14,6 +14,26 @@ var ServerDecodeTemplate = `
 		if err != nil {
 			return nil, core.NewInvalidArgumentError("invalid request query")
 		}
+        {{- range $param := $binding.Parameters}}
+        {{- if and (eq $param.Location "query") (eq $param.Field.Name "update_mask") (eq $param.GetFieldType.PackageName "mojo.core") (eq $param.GetFieldType.Name "FieldMask")}}
+        // A present write mask must round-trip exactly. A second value, a
+        // different spelling or an empty path cannot turn into an omitted mask.
+        for key, masks := range values {
+            normalized := strings.ToLower(strings.ReplaceAll(key, "_", ""))
+            if normalized != "updatemask" && !strings.HasPrefix(normalized, "updatemask.") && !strings.HasPrefix(normalized,"updatemask[") { continue }
+            if key != "{{$param.Name}}" || len(masks)!=1 || masks[0]=="" || strings.ContainsAny(masks[0], "{}") {
+                return nil, core.NewInvalidArgumentError("invalid update mask")
+            }
+            seen := make(map[string]bool)
+            for _, path := range strings.Split(masks[0], ",") {
+                if path=="" || path!=strings.TrimSpace(path) || strings.HasPrefix(path,".") || strings.HasSuffix(path,".") || strings.Contains(path,"..") || seen[path] {
+                    return nil, core.NewInvalidArgumentError("invalid update mask")
+                }
+                seen[path]=true
+            }
+        }
+        {{- end}}
+        {{- end}}
 		{{if $binding.Body}}
 		for key := range values {
 			{{if $binding.Extensions.Sensitive}}

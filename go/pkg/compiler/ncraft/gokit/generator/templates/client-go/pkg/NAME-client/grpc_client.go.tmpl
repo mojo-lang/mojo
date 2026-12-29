@@ -17,6 +17,7 @@ type GrpcClient struct {
 // options. Call Close when finished. Use NewGrpc for caller-owned connections.
 func NewGrpcClient(ctx context.Context,target string,options []ClientOption,dialOptions ...grpc.DialOption)(*GrpcClient,error){
  config,err:=newClientConfig(options);if err!=nil{return nil,err}
+ {{if .Interface.ManagedIAM}}dialOptions=append(append([]grpc.DialOption{},dialOptions...),grpc.WithDisableRetry()){{end}}
  conn,err:=grpc.DialContext(ctx,target,dialOptions...)
  if err!=nil{return nil,err}
  return &GrpcClient{Endpoints:newGrpc(conn,config),conn:conn},nil

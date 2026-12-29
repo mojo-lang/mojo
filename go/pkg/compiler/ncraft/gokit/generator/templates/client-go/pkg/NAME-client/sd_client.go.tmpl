@@ -127,13 +127,24 @@ func newDiscoveryClient(ctx context.Context,instancer kitsd.Instancer,transport 
   e,err:=balancer.Endpoint();if err!=nil{return nil,err}
   return e(ctx,request)
  })
+ {{if .Interface.ManagedIAM}}
+ // Mutating RPCs and proof consumption are never replayed by discovery.
+ singleAttempt:=call
+ if retryEnabled {
+  dispatch:=singleAttempt
+  singleAttempt=func(ctx context.Context,request interface{})(interface{},error){
+  ctx,cancel:=context.WithTimeout(ctx,timeout);defer cancel()
+  return dispatch(ctx,request)
+ }}
+ _=singleAttempt
+ {{end}}
  if retryEnabled{call=lb.Retry(retries,timeout,balancer)}
  _=call
  {{range .Interface.Methods}}
  c.{{GoName .Name}}Endpoint=config.wrap(func(ctx context.Context,request interface{})(interface{},error){
   c.mu.Lock();closed:=c.closed;c.mu.Unlock()
   if closed{return nil,fmt.Errorf("discovery client is closed")}
-  return call(ctx,discoveryRequest{selectEndpoint:func(e *Endpoints)endpoint.Endpoint{return e.{{GoName .Name}}Endpoint},request:request})
+  return {{if and $.Interface.ManagedIAM (not .IAMRetrySafe)}}singleAttempt{{else}}call{{end}}(ctx,discoveryRequest{selectEndpoint:func(e *Endpoints)endpoint.Endpoint{return e.{{GoName .Name}}Endpoint},request:request})
  })
  {{end}}
  return c,nil

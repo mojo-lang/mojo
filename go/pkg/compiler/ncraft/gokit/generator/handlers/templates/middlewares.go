@@ -73,7 +73,7 @@ func WrapEndpoints(in svc.Endpoints, options map[string]interface{}) svc.Endpoin
 		if count != nil && latency != nil {
 			in.{{ToCamel $i.Name}}Endpoint = middleware.Instrumenting(latency.With("method", "{{$i.Name}}"), count.With("method", "{{$i.Name}}"))(in.{{ToCamel $i.Name}}Endpoint)
 		}
-		in.{{ToCamel $i.Name}}Endpoint = middleware.NewJWT()(in.{{ToCamel $i.Name}}Endpoint)
+		{{if not $.Interface.ManagedIAM}}in.{{ToCamel $i.Name}}Endpoint = middleware.NewJWT()(in.{{ToCamel $i.Name}}Endpoint){{end}}
 		//if validator != nil {
 		//	in.{{ToCamel $i.Name}}Endpoint = validator.Validate()(in.{{ToCamel $i.Name}}Endpoint)
 		//}

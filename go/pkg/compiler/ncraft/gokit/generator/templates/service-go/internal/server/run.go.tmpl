@@ -105,6 +105,12 @@ func Run(cfg nserver.Config) {
         started = append(started, service)
     }
     {{range $i := .AllInterfaces}}
+    {{if $i.ManagedIAM}}
+    if err := {{ToSnake $i.BaredName}}_server.ValidateIAM({{ToSnake $i.BaredName}}Service); err != nil {
+        logs.Errorw("invalid IAM configuration", "service", "{{$i.Name}}", "error", err)
+        return
+    }
+    {{end}}
     {{ToSnake $i.BaredName}}_server.RegisterService(cfg, r, s, {{ToSnake $i.BaredName}}Service)
     {{end}}
 

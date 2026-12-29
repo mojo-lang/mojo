@@ -52,6 +52,7 @@ jsoniter "github.com/json-iterator/go"
  "net/http"
  "net/url"
  "reflect"
+ {{if .Extensions.ClientPagination}}"strconv"{{end}}
  "strings"
 
  httptransport "github.com/go-kit/kit/transport/http"
@@ -100,7 +101,7 @@ func DecodeHTTP{{GoName .Name}}Response(_ context.Context,r *http.Response)(inte
 }
 func decodeHTTP{{GoName .Name}}Response(r *http.Response,enveloped bool)(interface{},error){
  response:=new({{.Extensions.ClientResponseType}})
- if err:=decodeHTTPResponse(r,response,enveloped,{{.Response.IsNull}});err!=nil{return nil,err}
+ if err:=decodeHTTPResponse(r,response,enveloped,{{.Response.IsNull}}{{if $.Extensions.ClientPagination}},{{if .Extensions.ClientPagination}}&httpPage{&response.TotalCount,&response.NextPageToken}{{else}}nil{{end}}{{end}});err!=nil{return nil,err}
  return response,nil
 }
 {{range .Bindings}}{{.Extensions.ClientEncoder}}{{end}}
@@ -117,7 +118,7 @@ func setRequestPath(r *http.Request,path string)error{
 func setRequestBody(r *http.Request,body []byte){
  r.Body=io.NopCloser(bytes.NewReader(body))
  r.ContentLength=int64(len(body))
- r.GetBody=func()(io.ReadCloser,error){return io.NopCloser(bytes.NewReader(body)),nil}
+ {{if .Interface.ManagedIAM}}r.GetBody=nil{{else}}r.GetBody=func()(io.ReadCloser,error){return io.NopCloser(bytes.NewReader(body)),nil}{{end}}
 }
 
 func addQueryValue(values url.Values,key string,value interface{})error{
@@ -142,7 +143,34 @@ func addQueryValue(values url.Values,key string,value interface{})error{
 type HTTPError struct {StatusCode int; Body string}
 func(e *HTTPError) Error()string{return fmt.Sprintf("HTTP %d",e.StatusCode)}
 
-func decodeHTTPResponse(r *http.Response,target interface{},enveloped,allowEmpty bool)error{
+{{if .Extensions.ClientPagination}}
+type httpPage struct{ count *int32; token *string }
+
+// Read the token only. Never issue a request to an address from a Link header.
+func httpNextToken(header http.Header)(string,error){
+ var result string
+ for _,links:=range header.Values("Link"){
+  for _,link:=range strings.Split(links,","){
+   path,params,ok:=strings.Cut(strings.TrimSpace(link),">")
+   if !ok || !strings.HasPrefix(path,"<"){continue}
+   for _,param:=range strings.Split(params,";"){
+    key,value,_:=strings.Cut(strings.TrimSpace(param),"=")
+    if !strings.EqualFold(key,"rel") || !strings.EqualFold(strings.Trim(value,"\""),"next"){continue}
+    ref,err:=url.Parse(path[1:]);if err!=nil{return "",fmt.Errorf("invalid HTTP page link")}
+    query,err:=url.ParseQuery(ref.RawQuery);if err!=nil{return "",fmt.Errorf("invalid HTTP page link")}
+    tokens:=query["next-page-token"]
+    if len(tokens)==0{tokens=query["page_token"]}
+    if len(tokens)==0{continue}
+    if len(tokens)!=1 || result!="" {return "",fmt.Errorf("ambiguous HTTP page token")}
+    result=tokens[0]
+   }
+  }
+ }
+ return result,nil
+}
+{{end}}
+
+func decodeHTTPResponse(r *http.Response,target interface{},enveloped,allowEmpty bool{{if .Extensions.ClientPagination}},page *httpPage{{end}})error{
  body,err:=io.ReadAll(r.Body);if err!=nil{return fmt.Errorf("cannot read HTTP response")}
  if r.StatusCode<200 || r.StatusCode>=300 {
   if len(body)>8192{body=body[:8192]}
@@ -152,16 +180,36 @@ func decodeHTTPResponse(r *http.Response,target interface{},enveloped,allowEmpty
   if allowEmpty || r.StatusCode==http.StatusNoContent{return nil}
   return fmt.Errorf("HTTP %d: empty response body",r.StatusCode)
  }
+ {{if .Extensions.ClientPagination}}count,token:="0",""{{end}}
  if enveloped {
-  var envelope struct{Data jsoniter.RawMessage}
+  var envelope struct{Data jsoniter.RawMessage{{if .Extensions.ClientPagination}}; TotalCount,NextPageToken jsoniter.RawMessage{{end}}}
   if err:=jsoniter.Unmarshal(body,&envelope);err!=nil{return fmt.Errorf("invalid HTTP response")}
   if len(envelope.Data)==0 {
    if allowEmpty{return nil}
    return fmt.Errorf("HTTP response envelope has no data")
   }
   body=envelope.Data
+  {{if .Extensions.ClientPagination}}
+  if len(envelope.TotalCount)!=0 {count=string(envelope.TotalCount)}
+  if page!=nil && len(envelope.NextPageToken)!=0 {
+   if err:=jsoniter.Unmarshal(envelope.NextPageToken,&token);err!=nil{return fmt.Errorf("invalid HTTP page token")}
+  }
+ }else if page!=nil {
+  values:=r.Header.Values("X-Total-Count")
+  if len(values)>1{return fmt.Errorf("ambiguous HTTP total count")}
+  if len(values)==1{count=values[0]}
+  if token,err=httpNextToken(r.Header);err!=nil{return err}
+  {{end}}
  }
  if err:=jsoniter.Unmarshal(body,target);err!=nil{return fmt.Errorf("invalid HTTP response")}
+ {{if .Extensions.ClientPagination}}
+ if page!=nil {
+  n,err:=strconv.ParseUint(count,10,31)
+  if err!=nil{return fmt.Errorf("invalid HTTP total count")}
+  *page.count=int32(n)
+  *page.token=token
+ }
+ {{end}}
  return nil
 }
 `

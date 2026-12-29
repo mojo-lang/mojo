@@ -41,6 +41,8 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
  get_book(isbn: String @1, count: Int32 @2, labels: [String] @3) -> Book
  @http.post('/books')
  create_book(book: Book @1 @http.body) -> Book
+ @http.get('/books')
+ list_books() -> [Book]
  @http.post('/matrix')
  batch_matrix(rows: [[Int32]] @1) -> [[Int32]]
  @http.delete('/books/{isbn}')
@@ -134,6 +136,43 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
 		require.NoError(t, gokit.GenerateClient(service, options))
 	}
 	require.FileExists(t, filepath.Join(output, "pkg/book-client/custom.go"))
+	// A later API/client build adds a managed service. Its private inventory
+	// belongs next to the server and must never leak into public artifacts.
+	write("mojo/sample/v1/vault.mojo", `type Proof {
+  value: String @1 @http.sensitive
+ }
+ type Issued {
+  label: String @1 @iam.field("resource.issued_label")
+ }
+ @iam.protected
+ interface Vault {
+  @http.post('/tokens')
+  @iam.access("self")
+  @iam.credential("session")
+  @iam.requirement("vault.issue")
+  issue(proof: Proof @1 @http.body) -> Issued
+ }`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+originalPath)
+	managed := commander.Builder{Path: root, Targets: "api,client"}
+	require.NoError(t, managed.Execute())
+	t.Setenv("PATH", originalPath)
+	require.FileExists(t, filepath.Join(root, "service-go/iam/fields/sample.v1.Vault.json"))
+	require.NoFileExists(t, filepath.Join(root, "service-go/go.mod"))
+	for _, dir := range []string{"openapi", "document", "client-go/pkg"} {
+		require.NoError(t, filepath.WalkDir(filepath.Join(root, dir), func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			body, err := os.ReadFile(p)
+			require.NoError(t, err)
+			require.NotContains(t, string(body), "resource.issued_label", p)
+			require.NotContains(t, string(body), "vault.issue", p)
+			return nil
+		}))
+	}
+	replay, err := os.ReadFile("testdata/client/managed_test.go.txt")
+	require.NoError(t, err)
+	write("client-go/pkg/vault-client/managed_test.go", string(replay))
 	// Compile and exercise the generated module against the actual API output.
 	_, source, _, _ := runtime.Caller(0)
 	goRoot := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../.."))

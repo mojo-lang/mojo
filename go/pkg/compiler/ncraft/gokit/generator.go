@@ -100,3 +100,17 @@ func generateFiles(files []*util.GeneratedFile, output string) error {
 	}
 	return nil
 }
+
+// GenerateManifests never touches the caller's service source, configuration
+// or module files. Validate every managed service before writing anything.
+func GenerateManifests(services []*data.Service, options Options) error {
+	var files []*util.GeneratedFile
+	for _, service := range services {
+		artifacts, err := options.GenerateIAM(service, false)
+		if err != nil {
+			return err
+		}
+		files = append(files, artifacts...)
+	}
+	return generateFiles(files, options.Output)
+}

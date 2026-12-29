@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mojo-lang/mojo/go/pkg/compiler/ncraft/data"
+	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core/strcase"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/lang"
 )
@@ -55,12 +56,21 @@ func PrepareService(service *data.Service) error {
 	}
 	service.Extensions["ClientImports"] = imports
 	service.Extensions["ClientExternalImports"] = external
+	service.Extensions["ClientPagination"] = false
 	for _, method := range service.Interface.Methods {
 		if method.Extensions == nil {
 			method.Extensions = make(map[string]interface{})
 		}
 		method.Extensions["ClientRequestType"] = aliases[method.Request.Go.ImportPath] + "." + lang.GetTypeGoTypeName(method.Request.Decl.GetFullName())
 		method.Extensions["ClientResponseType"] = aliases[method.Response.Go.ImportPath] + "." + lang.GetTypeGoTypeName(method.Response.Decl.GetFullName())
+		// Only the implicit array wrapper loses its metadata in the JSON codec.
+		// A regular object may have a total_count field of its own.
+		pagination, _ := lang.GetBoolAttribute(method.Decl.GetAttributes(), core.PaginationAttributeName)
+		pagination = pagination && method.Decl.GetSignature().GetResultType().GetFullName() == core.ArrayTypeFullName
+		method.Extensions["ClientPagination"] = pagination
+		if pagination {
+			service.Extensions["ClientPagination"] = true
+		}
 		for _, binding := range method.Bindings {
 			if binding.Extensions == nil {
 				binding.Extensions = make(map[string]interface{})
@@ -96,7 +106,7 @@ func PrepareService(service *data.Service) error {
 // code. Keep other native package names unless they conflict with generated code.
 func packageAliases(paths []string, names map[string]string, apiPath string) map[string]string {
 	used := map[string]bool{"pb": true}
-	for _, name := range strings.Fields(`bytes context jsoniter fmt io http url reflect strings time
+	for _, name := range strings.Fields(`bytes context jsoniter fmt io http url reflect strconv strings time
 		endpoint httptransport grpc metadata log Client ClientOption Endpoints GrpcClient
 		DiscoveryClient discoveryRequest discoveryConnection
 		HTTPError FullServiceName clientConfig ctx request req response remote config
