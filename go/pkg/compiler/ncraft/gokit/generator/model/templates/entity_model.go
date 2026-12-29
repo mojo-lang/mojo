@@ -61,9 +61,10 @@ func(m *{{.Name}}) Delete(ctx context.Context,id {{.KeyType}})(int64,error){
  return result.RowsAffected,result.Error
 }
 
-// Update writes non-key fields, not including zero values, without inserting
-// a missing record or changing its primary key.
+// Update writes non-zero non-key fields. Explicitly selected columns can be
+// set to zero. Use UpdateAll to replace every non-key field.
 func(m *{{.Name}}) Update(ctx context.Context,value *entity.{{.Name}}, columns ...string)(int64,error){
+ if value==nil{return 0,fmt.Errorf("{{.Name}}: nil record")}
  return m.update(m.DB.WithContext(ctx),value,m.keyColumn,value.{{.KeyName}},columns...)
 }
 
@@ -85,9 +86,10 @@ func(m *{{.Name}}) update(tx *gorm.DB,value *entity.{{.Name}}, keyColumn string,
  return result.RowsAffected,result.Error
 }
 
-// Update writes all non-key fields, including zero values, without inserting
+// UpdateAll writes all non-key fields, including zero values, without inserting
 // a missing record or changing its primary key.
 func(m *{{.Name}}) UpdateAll(ctx context.Context,value *entity.{{.Name}})(int64,error){
+ if value==nil{return 0,fmt.Errorf("{{.Name}}: nil record")}
  return m.updateAll(m.DB.WithContext(ctx),value,m.keyColumn,value.{{.KeyName}})
 }
 
@@ -143,6 +145,7 @@ func(m *{{.Name}}) BatchUpdate(ctx context.Context,values []*entity.{{.Name}}, c
  var affected int64
  err:=m.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
   for _,value:=range values{
+   if value==nil{return fmt.Errorf("{{.Name}}: nil record")}
    count,err:=m.update(tx,value,m.keyColumn,value.{{.KeyName}},columns...);if err!=nil{return err};affected+=count
   }
   return nil
@@ -155,6 +158,7 @@ func(m *{{.Name}}) BatchUpdateAll(ctx context.Context,values []*entity.{{.Name}}
  var affected int64
  err:=m.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
   for _,value:=range values{
+   if value==nil{return fmt.Errorf("{{.Name}}: nil record")}
    count,err:=m.updateAll(tx,value,m.keyColumn,value.{{.KeyName}});if err!=nil{return err};affected+=count
   }
   return nil

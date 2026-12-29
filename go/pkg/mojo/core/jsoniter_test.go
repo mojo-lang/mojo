@@ -12,19 +12,12 @@ func TestFormatJson(t *testing.T) {
 	output, err := FormatJson([]byte(input))
 	assert.NoError(t, err)
 
-	const expect1 = `{
-    "key": "test123",
-    "value": {
-        "foo": 1,
-        "bar": "baz"
-    }
-}`
-	const expect2 = `{
-    "key": "test123",
-    "value": {
-        "bar": "baz",
-        "foo": 1
-    }
-}`
-	assert.True(t, string(output) == expect1 || string(output) == expect2, "output: %s", output)
+	// Formatting preserves the values and indents each level by four spaces.
+	// Both the outer and inner objects may be emitted in either key order.
+	formatted := string(output)
+	assert.JSONEq(t, input, formatted)
+	assert.Contains(t, formatted, "\n    \"key\": \"test123\"")
+	assert.Contains(t, formatted, "\n    \"value\": {\n")
+	assert.Contains(t, formatted, "\n        \"foo\": 1")
+	assert.Contains(t, formatted, "\n        \"bar\": \"baz\"")
 }

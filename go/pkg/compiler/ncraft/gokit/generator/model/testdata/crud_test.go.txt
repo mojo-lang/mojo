@@ -21,8 +21,14 @@ func TestCRUD(t *testing.T){
  check:=func(count int64,err error){t.Helper();if err!=nil||count!=1{t.Fatalf("rows=%d error=%v",count,err)}}
  check(m.Create(ctx,&sample.Record{Id:"a",Name:"alpha",Count:5,Active:true}))
  got,err:=m.Get(ctx,"a");if err!=nil||got.Name!="alpha"{t.Fatalf("get %v %v",got,err)}
- check(m.Update(ctx,&sample.Record{Id:"a"}))
+ check(m.Update(ctx,&sample.Record{Id:"a",Name:"renamed"}))
+ got,err=m.Get(ctx,"a");if err!=nil||got.Name!="renamed"||got.Count!=5||!got.Active{t.Fatalf("partial update %v %v",got,err)}
+ check(m.Update(ctx,&sample.Record{Id:"a"},"count"))
+ got,err=m.Get(ctx,"a");if err!=nil||got.Name!="renamed"||got.Count!=0||!got.Active{t.Fatalf("selected zero update %v %v",got,err)}
+ check(m.UpdateAll(ctx,&sample.Record{Id:"a"}))
  got,err=m.Get(ctx,"a");if err!=nil||got.Name!=""||got.Count!=0||got.Active{t.Fatalf("zero update %v %v",got,err)}
+ if count,err:=m.Update(ctx,nil);err==nil||count!=0{t.Fatalf("nil update %d %v",count,err)}
+ if count,err:=m.UpdateAll(ctx,nil);err==nil||count!=0{t.Fatalf("nil full update %d %v",count,err)}
  check(m.BatchCreate(ctx,&sample.Record{Id:"b",Name:"beta"}))
  values,err:=m.BatchGet(ctx,"a","b");if err!=nil||len(values)!=2{t.Fatalf("batch get %v %v",values,err)}
  values,err=m.List(ctx,&query.Query{PageSize:1});if err!=nil||len(values)!=1{t.Fatalf("list %v %v",values,err)}
@@ -30,6 +36,8 @@ func TestCRUD(t *testing.T){
  if err!=nil||count!=2{t.Fatalf("batch update %d %v",count,err)}
  count,err=m.BatchUpdate(ctx,[]*sample.Record{{Id:"a",Name:"rollback"},nil})
  if err==nil||count!=0{t.Fatal("expected batch rollback")}
+ count,err=m.BatchUpdateAll(ctx,[]*sample.Record{{Id:"a"},nil})
+ if err==nil||count!=0{t.Fatal("expected full batch rollback")}
  got,err=m.Get(ctx,"a");if err!=nil||got.Name!="changed"{t.Fatalf("rollback %v %v",got,err)}
  empty,err:=m.BatchGet(ctx);if err!=nil||len(empty)!=0{t.Fatal("empty batch get")}
  count,err=m.BatchDelete(ctx);if err!=nil||count!=0{t.Fatal("empty delete must not delete all")}
@@ -42,7 +50,7 @@ func TestCRUD(t *testing.T){
  keyed,err:=NewKeyed(database);if err!=nil{t.Fatal(err)}
  check(keyed.Create(ctx,&sample.Keyed{Code:"custom",Score:7}))
  item,err:=keyed.Get(ctx,"custom");if err!=nil||item.Score!=7{t.Fatalf("custom key %v %v",item,err)}
- check(keyed.Update(ctx,&sample.Keyed{Code:"custom",Score:0}))
+ check(keyed.UpdateAll(ctx,&sample.Keyed{Code:"custom",Score:0}))
  item,err=keyed.Get(ctx,"custom");if err!=nil||item.Score!=0{t.Fatal("custom key update")}
  check(keyed.Delete(ctx,"custom"))
  numeric,err:=NewNumbered(database);if err!=nil{t.Fatal(err)}

@@ -39,4 +39,37 @@ func TestLegacyModelServiceRegeneration(t *testing.T) {
 	}
 	require.NoError(t, gokit.GenerateService(services[0], options))
 	require.NoDirExists(t, old)
+
+	t.Run("preserve handwritten files", func(t *testing.T) {
+		options := options
+		options.Output = t.TempDir()
+		dir := filepath.Join(options.Output, "internal/model")
+		require.NoError(t, os.MkdirAll(dir, 0755))
+		custom := filepath.Join(dir, "ENTITY_model.go")
+		empty := filepath.Join(dir, "other.go")
+		placeholder := filepath.Join(dir, "ENTITY_query.go")
+		require.NoError(t, os.WriteFile(custom, []byte("package model\n"), 0644))
+		require.NoError(t, os.WriteFile(empty, nil, 0644))
+		require.NoError(t, os.WriteFile(placeholder, nil, 0644))
+		require.NoError(t, gokit.GenerateService(services[0], options))
+		require.NoFileExists(t, placeholder)
+		require.FileExists(t, empty)
+		content, err := os.ReadFile(custom)
+		require.NoError(t, err)
+		require.Equal(t, "package model\n", string(content))
+	})
+
+	t.Run("skip linked model directory", func(t *testing.T) {
+		options := options
+		options.Output = t.TempDir()
+		dir := t.TempDir()
+		placeholder := filepath.Join(dir, "ENTITY_model.go")
+		require.NoError(t, os.WriteFile(placeholder, nil, 0644))
+		require.NoError(t, os.MkdirAll(filepath.Join(options.Output, "internal"), 0755))
+		if err := os.Symlink(dir, filepath.Join(options.Output, "internal/model")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		require.NoError(t, gokit.GenerateService(services[0], options))
+		require.FileExists(t, placeholder)
+	})
 }

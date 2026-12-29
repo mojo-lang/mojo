@@ -1,11 +1,12 @@
 package test
 
 import (
+	"bytes"
 	"os"
-	"strings"
+	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/mojo-lang/mojo/go/pkg/logs"
 	"github.com/mojo-lang/mojo/go/pkg/mojo/core"
@@ -14,7 +15,7 @@ import (
 // to avoid cyclic core package reference, move the test to separate folder
 
 func TestLogJSON(t *testing.T) {
-	const logFileName = "./test.log"
+	logFileName := filepath.Join(t.TempDir(), "test.log")
 	l := logs.New(&logs.Config{
 		Output: "file",
 		File: logs.FileSinkConfig{
@@ -26,11 +27,12 @@ func TestLogJSON(t *testing.T) {
 	values := core.NewStringArrayValue("foo", "bar", "baz")
 	mapVals := core.NewMapValue(map[string]*core.Value{"foo": core.NewBoolValue(true), "bar": core.NewInt32Value(100)})
 	l.Infow("info", "value", value, "values", values, "map", mapVals)
+	require.NoError(t, l.Sync())
 
 	content, err := os.ReadFile(logFileName)
-	assert.NoError(t, err)
-	assert.NotEmpty(t, content)
-	assert.True(t, strings.Contains(string(content), "{\"value\": \"foo\", \"values\": [\"foo\",\"bar\",\"baz\"], \"map\": {\"foo\":true,\"bar\":100}}"))
-
-	_ = os.Remove(logFileName)
+	require.NoError(t, err)
+	// The console encoder appends structured fields after the log prefix.
+	start := bytes.IndexByte(content, '{')
+	require.GreaterOrEqual(t, start, 0, "missing structured log fields in %q", content)
+	require.JSONEq(t, `{"value":"foo","values":["foo","bar","baz"],"map":{"foo":true,"bar":100}}`, string(content[start:]))
 }
