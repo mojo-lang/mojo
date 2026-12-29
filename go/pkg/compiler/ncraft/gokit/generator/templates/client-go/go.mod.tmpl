@@ -1,12 +1,14 @@
 module {{.Go.RepositoryPath}}
 
-go 1.24.7
+go 1.26.0
 
 require (
- {{.Go.ApiRepositoryPath}} v0.0.0
- github.com/go-kit/kit v0.13.0
- github.com/ncraft-io/ncraft/go v0.0.0-20260912020610-54aba377d3c6
- google.golang.org/grpc v1.58.2
+	{{.Go.ApiRepositoryPath}} v0.0.0
+	github.com/go-kit/kit v0.13.0
+	github.com/mojo-lang/mojo/go v0.1.1-0.20261229090811-d4a335912171
+	github.com/ncraft-io/ncraft/go v0.0.0-20261229091056-fdad5885915d
+	google.golang.org/genproto v0.0.0-20260911204522-f61a6ca850bd // indirect
+	google.golang.org/grpc v1.83.2
 )
 {{if .CombinedAPI}}
 replace {{.Go.ApiRepositoryPath}} => {{.Go.ApiLocalPath}}

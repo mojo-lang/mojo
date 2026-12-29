@@ -251,16 +251,13 @@ func TestGeneratedHTTPAndGRPCClients(t *testing.T) {
 	transportTests, err := os.ReadFile("testdata/client/book_server_test.go.txt")
 	require.NoError(t, err)
 	write("service-go/internal/book-server/book_server_test.go", string(transportTests))
-	write("service-go/go.mod", `module example.com/acme/library/service-go
-
-go 1.26.0
-
-require (
- example.com/acme/library/go v0.0.0
- github.com/ncraft-io/ncraft/go v0.0.0-20261106091304-b791fa56b70f
-)
-replace example.com/acme/library/go => ../go
-`+replacements)
+	// Exercise the actual generated module. A hand-written fixture would hide
+	// references to retired runtimes or stale dependency versions.
+	serverModule := read("go.mod")
+	require.Contains(t, serverModule, "example.com/acme/library/go => ../go")
+	require.Contains(t, serverModule, "github.com/ncraft-io/ncraft/go v")
+	require.NotContains(t, serverModule, "github.com/ncraft-io/ncraft-gokit")
+	write("service-go/go.mod", serverModule+replacements)
 	write("service-go/go.sum", string(sum))
 	serverTests, err := os.ReadFile("testdata/client/server_test.go.txt")
 	require.NoError(t, err)
