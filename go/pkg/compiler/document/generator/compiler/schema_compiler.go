@@ -44,11 +44,7 @@ func (s *SchemaCompiler) Compile(decl *lang.Declaration, schema *openapi.Schema)
 			Header:    document.NewTextTableHeader("field", "type", "format", "required", "default", "description"),
 		}
 
-		fieldNames := decl.GetStructDecl().GetAllFieldNames(lang.FieldNamOptionUseAlias)
-		if len(fieldNames) == 0 {
-			fieldNames = schema.FieldNames(s.Components.Schemas)
-			sort.Strings(fieldNames)
-		}
+		fieldNames := wireOrder(decl.GetStructDecl().GetAllFieldNames(lang.FieldNamOptionUseAlias), schema.FieldNames(s.Components.Schemas))
 
 		if len(fieldNames) > 0 {
 			s.compileFields(context.Empty(), fieldNames, schema, table)
@@ -132,12 +128,6 @@ func (s *SchemaCompiler) compileFields(ctx context.Context, fieldNames []string,
 	}
 
 	for _, fieldName := range fieldNames {
-		if strings.HasPrefix(fieldName, "@") {
-			fieldName = "@" + strcase.ToLowerCamel(fieldName)
-		} else {
-			fieldName = strcase.ToLowerCamel(fieldName)
-		}
-
 		property := schema.Properties[fieldName]
 		if property == nil {
 			continue
@@ -184,4 +174,34 @@ func (s *SchemaCompiler) compileFields(ctx context.Context, fieldNames []string,
 
 		table.Rows = append(table.Rows, row)
 	}
+}
+
+// Component references may resolve to an unrelated declaration with the
+// same short name. Use declaration order only for an exact wire-schema match.
+// Preserve the original keys for aliases and OpenAPI-only components.
+func wireOrder(declared, wire []string) []string {
+	keys := make(map[string]bool, len(wire))
+	for _, k := range wire {
+		keys[k] = true
+	}
+	var out []string
+	for _, k := range declared {
+		if !keys[k] {
+			if strings.HasPrefix(k, "@") {
+				k = "@" + strcase.ToLowerCamel(k)
+			} else {
+				k = strcase.ToLowerCamel(k)
+			}
+		}
+		if !keys[k] {
+			break
+		}
+		delete(keys, k)
+		out = append(out, k)
+	}
+	if len(keys) == 0 && len(out) == len(declared) {
+		return out
+	}
+	sort.Strings(wire)
+	return wire
 }
