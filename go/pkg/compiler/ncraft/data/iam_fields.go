@@ -72,7 +72,7 @@ func dataCapabilities(text string) ([]string, error) {
 			name := strings.TrimSpace(part)
 			switch name {
 			case "rows", "fields", "mask", "filter", "sort", "count",
-				"create", "update", "export", "aggregate", "query", "relation", "task", "file", "preview", "download":
+				"create", "update", "delete", "export", "aggregate", "query", "relation", "task", "file", "preview", "download":
 			default:
 				return nil, fmt.Errorf("unsupported IAM capability %q", name)
 			}

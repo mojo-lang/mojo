@@ -38,7 +38,7 @@ func TestFeignTarget(t *testing.T) {
     }
     interface Shelf {
         @http.get("/shelves/{id}")
-        get_shelf(id: String @1) -> Book
+        get_shelf(id: String @1, revisions: [Int64] @2) -> Book
     }`)
 	const base = "client/src/main/java/org/example/catalog/books/v2/"
 	const config = base + "FeignClientConfig.java"
@@ -55,6 +55,7 @@ func TestFeignTarget(t *testing.T) {
 	require.NotContains(t, read(fallback), "getInternal")
 	require.Contains(t, read(base+"ShelfHttp.java"), `@PathVariable("id")`)
 	require.Contains(t, read(base+"constant/ServiceNameConstants.java"), "catalog.books.v2.BookService")
+	require.Contains(t, read(base+"ShelfHttp.java"), "List<Long> revisions")
 	require.NoDirExists(t, filepath.Join(root, "protobuf"))
 	require.NoDirExists(t, filepath.Join(root, "client-go"))
 

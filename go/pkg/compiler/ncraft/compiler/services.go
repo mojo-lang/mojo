@@ -481,7 +481,7 @@ func (s *Services) CompileMessage(ctx context.Context, decl *lang.StructDecl) (*
 			if len(t.GenericArguments) == 1 {
 				fieldType.Name = t.GenericArguments[0].Name
 				fieldType.IsArray = true
-				fieldType.Java.ParamName = JavaTypeName(fieldType.Name)
+				fieldType.Java.ParamName = javaTypeArgument(fieldType.Name)
 				fieldType.Java.GRpcName = JavaGRpcTypeName(fieldType.Name)
 				fieldType.Java.Name = "List<" + fieldType.Java.ParamName + ">"
 				fieldType.Java.RawName = "List"

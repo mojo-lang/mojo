@@ -133,10 +133,10 @@ func TestTaskCredentialsRequireDelegatedMethod(t *testing.T) {
 }
 
 func TestScopedExecutionCapabilities(t *testing.T) {
-	capabilities, err := dataCapabilities("update,create,relation,query,aggregate,export,preview,download")
+	capabilities, err := dataCapabilities("update,delete,create,relation,query,aggregate,export,preview,download")
 	require.NoError(t, err)
-	require.Equal(t, []string{"aggregate", "create", "download", "export", "preview", "query", "relation", "update"}, capabilities)
-	for _, bad := range []string{"create,create", "unsafe_sql", "all", "raw", "download,download"} {
+	require.Equal(t, []string{"aggregate", "create", "delete", "download", "export", "preview", "query", "relation", "update"}, capabilities)
+	for _, bad := range []string{"create,create", "delete,delete", "unsafe_sql", "all", "raw", "download,download"} {
 		_, err := dataCapabilities(bad)
 		require.Error(t, err)
 	}

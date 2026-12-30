@@ -42,6 +42,28 @@ func JavaTypeName(name string) string {
 	}
 }
 
+// Java generics require boxed types, including repeated revision numbers in Feign clients.
+func javaTypeArgument(name string) string {
+	t := JavaTypeName(name)
+	switch t {
+	case "byte":
+		return "Byte"
+	case "short":
+		return "Short"
+	case "int":
+		return "Integer"
+	case "long":
+		return "Long"
+	case "boolean":
+		return "Boolean"
+	case "float":
+		return "Float"
+	case "double":
+		return "Double"
+	}
+	return t
+}
+
 func JavaGRpcTypeName(name string) string {
 	switch name {
 	case "Int8":
